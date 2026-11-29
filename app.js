@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var H = window.Hitung;
-  var S = { token:null, user:null, tahun:new Date().getFullYear(), tab:'beranda', hasilTpp:null, hasilRampung:null };
+  var S = { token:null, user:null, tahun:new Date().getFullYear(), tab:'dasbor', dasbor:null, bulanDasbor:null, hasilTpp:null, hasilRampung:null };
   var BULAN = ['','Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
   var JENIS_GAJI = [['INDUK','Gaji Induk'],['G13','Gaji ke-13'],['THR','THR'],['RAPEL','Rapel / Kekurangan'],['LAIN','Lainnya']];
   var JENIS_TPP = [['TPP','TPP Bulanan'],['TPP13','TPP ke-13'],['THRTPP','THR TPP'],['RAPELTPP','Rapel TPP']];
@@ -23,6 +23,7 @@
 
   function api(action, data) {
     if (!/^https:\/\/script\.google\.com\//.test(API_URL)) return Promise.reject(new Error('Alamat API belum diisi di config.js.'));
+    if (['uploadGaji','saveTpp','setStatus','setPtkp','saveMap','adminSaveUser'].indexOf(action) >= 0) S.dasbor = null; // data berubah: dasbor diambil ulang
     var body = Object.assign({ action:action, token:S.token }, data || {});
     return fetch(API_URL, { method:'POST', body:JSON.stringify(body) })
       .then(function (r) { return r.json(); })
@@ -89,6 +90,7 @@
       for (var i = k + 1; i < rows.length; i++) {
         var r = rows[i], n = nipTeks(r[I.nip]);
         if (!/^\d{18}$/.test(n.nip) && !/^[A-Z]{2}\d+/.test(n.nip)) {
+          if (/^(SUB\s*)?(TOTAL|JUMLAH)/i.test(n.nip) || /^(SUB\s*)?(TOTAL|JUMLAH)/i.test(String(r[0] || '').trim())) continue; // baris total di bawah tabel
           if (n.nip || String(r[I.nama] || '').trim()) dilewati.push('Baris ' + (i + 1) + ' (' + nm + '): NIP "' + esc(n.nip || '(kosong)') + '" ' + esc(String(r[I.nama] || '')));
           continue;
         }
@@ -138,31 +140,160 @@
     if (!S.token) { $('vLogin').classList.remove('sembunyi'); return; }
     if (S.user.WAJIB_GANTI) { $('vGanti').classList.remove('sembunyi'); return; }
     $('vUtama').classList.remove('sembunyi');
-    $('hUser').textContent = S.user.NAMA_SKPD;
+    $('hUser').textContent = rapi(S.user.NAMA_SKPD); $('hInisial').textContent = String(S.user.NAMA_SKPD || '?').replace(/[^A-Z0-9 ]/gi, '').split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase();
     $('hPeran').textContent = (isAdmin() ? 'Administrator' : 'Operator SKPD') + ' · ' + S.user.USERNAME;
-    var tabs = [['beranda','Beranda'],['gaji','Gaji'],['tpp','Hitung TPP'],['rampung','Estimasi & Rampung'],['pegawai','Pegawai'],['unduh','Unduh']];
-    if (isAdmin()) tabs.push(['admin','Pengguna & SKPD']);
-    $('tab').innerHTML = tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'aktif' : '') + '">' + t[1] + '</button>'; }).join('');
-    $('tab').querySelectorAll('button').forEach(function (b) { b.onclick = function () { S.tab = b.dataset.t; tampil(); }; });
-    ({ beranda:vBeranda, gaji:vGaji, tpp:vTpp, rampung:vRampung, pegawai:vPegawai, unduh:vUnduh, admin:vAdmin })[S.tab]();
+    var menu = [['PEKERJAAN', [['dasbor','Dasbor'],['gaji','Gaji'],['tpp','Hitung TPP'],['rampung','Estimasi & Rampung']]],
+                ['DATA', [['pegawai','Pegawai'],['unduh','Unduh']]]];
+    if (isAdmin()) menu.push(['ADMIN', [['admin','Pengguna & SKPD']]]);
+    var judul = {};
+    $('tab').innerHTML = menu.map(function (g) { return '<div class="m-grup">' + g[0] + '</div>' + g[1].map(function (t) { judul[t[0]] = t[1];
+      return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'aktif' : '') + '">' + ikon(t[0], 'm-ikon') + t[1] + '</button>'; }).join(''); }).join('');
+    $('tab').querySelectorAll('button').forEach(function (b) { b.onclick = function () { S.tab = b.dataset.t; document.body.classList.remove('menu-buka'); tampil(); }; });
+    if (!judul[S.tab]) S.tab = 'dasbor';
+    $('judulHal').textContent = judul[S.tab]; $('aksiHal').innerHTML = '';
+    ({ dasbor:vDasbor, gaji:vGaji, tpp:vTpp, rampung:vRampung, pegawai:vPegawai, unduh:vUnduh, admin:vAdmin })[S.tab]();
   }
 
-  /* ---------- BERANDA ---------- */
-  function vBeranda() {
-    $('isi').innerHTML = '<div class="kartu"><h2>Data yang sudah masuk tahun ' + S.tahun + '</h2><div id="bGrid">Memuat…</div></div>' +
-      '<div class="kartu"><h2>Alur setiap bulan</h2><ol style="margin:0;padding-left:18px;line-height:1.7">' +
-      '<li><b>BPKAD</b> mengunggah file gaji se-kabupaten (ekspor SIMGAJI) di menu <b>Gaji</b>.</li>' +
-      '<li><b>SKPD</b> mengunggah TPP di menu <b>Hitung TPP</b> → PPh TER per pegawai langsung dihitung → klik <b>Simpan</b>.</li>' +
-      '<li>Kapan saja: menu <b>Estimasi & Rampung</b> untuk perkiraan PPh Desember. Bulan Desember: hitungan rampung pasti.</li>' +
-      '<li>Pegawai pensiun / meninggal / pindah ke luar kabupaten: tandai di menu <b>Pegawai</b>.</li></ol></div>';
-    api('listPeriode', { tahun:S.tahun }).then(function (j) {
-      var p = j.periode, sel = function (jd, b, js) { var x = p.filter(function (q) { return q.JENIS_DATA === jd && Number(q.BULAN) === b && q.JENIS === js; })[0]; return x ? '<span class="ok">' + rp(x.JUMLAH_BARIS) + '</span>' : '<span class="tidak">–</span>'; };
-      var baris = [['GAJI','INDUK','Gaji Induk'],['GAJI','G13','Gaji ke-13'],['GAJI','THR','THR'],['TPP','TPP','TPP (semua SKPD)'],['TPP','TPP13','TPP ke-13'],['TPP','THRTPP','THR TPP']];
-      var h = '<div class="tabel"><table class="grid12"><thead><tr><th style="text-align:left">Data</th>';
-      for (var b = 1; b <= 12; b++) h += '<th>' + BULAN[b].slice(0, 3) + '</th>';
-      h += '</tr></thead><tbody>' + baris.map(function (x) { var t = '<tr><td style="text-align:left">' + x[2] + '</td>'; for (var b = 1; b <= 12; b++) t += '<td>' + sel(x[0], b, x[1]) + '</td>'; return t + '</tr>'; }).join('') + '</tbody></table></div>';
-      $('bGrid').innerHTML = h + '<p style="font-size:12px;color:#667">Angka = jumlah baris pegawai yang tersimpan.</p>';
-    }).catch(function (e) { pesan($('bGrid'), 'galat', esc(e.message)); });
+  /* ---------- DASBOR ---------- */
+  var IKON = {
+    dasbor:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    gaji:'<rect x="2" y="5" width="20" height="15" rx="2"/><path d="M2 10h20M16 15h2"/>',
+    tpp:'<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 18h8"/>',
+    rampung:'<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/>',
+    pegawai:'<circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 12 0v1M16 4a4 4 0 0 1 0 8M22 21v-1a6 6 0 0 0-4-5.6"/>',
+    unduh:'<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+    admin:'<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M9 12l2 2 4-4"/>',
+    centang:'<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
+    uang:'<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+    struk:'<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+    persen:'<path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+    awas:'<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5h.01"/>',
+    segar:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>'
+  };
+  function ikon(n, k) { return '<svg viewBox="0 0 24 24" class="' + (k || 'ik') + '" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (IKON[n] || '') + '</svg>'; }
+  var SINGKAT = ['DPRD','SDM','RSUD','BPBD','DPMPTSP','DPPKB','BPKAD','SKPD','TPP','HSU','PB','PK','SATPOLPP&PK','P3K','PNS','SD','SMP','TK','SDN'];
+  function rapi(s) { return String(s || '').toLowerCase().replace(/[^\s,.()\-]+/g, function (w) { var U = w.toUpperCase(); if (SINGKAT.indexOf(U) >= 0) return U; if (['dan','di','ke'].indexOf(w) >= 0) return w; return w.charAt(0).toUpperCase() + w.slice(1); }).replace(/^./, function (c) { return c.toUpperCase(); }); }
+  function rpR(n) { n = Number(n) || 0; var a = Math.abs(n), f = function (x, d) { return x.toLocaleString('id-ID', { maximumFractionDigits:d }); };
+    if (a >= 1e9) return 'Rp ' + f(n / 1e9, 2) + ' M'; if (a >= 1e6) return 'Rp ' + f(n / 1e6, 1) + ' jt'; return 'Rp ' + rp(n); }
+  function angka(n) { return (Number(n) || 0).toLocaleString('id-ID'); }
+  function ambilDasbor(paksa) {
+    if (!paksa && S.dasbor && S.dasbor.tahun === S.tahun) return Promise.resolve(S.dasbor);
+    return Promise.all([api('getTahunan', { tahun:S.tahun }), api('daftarSkpd'), api('listPeriode', { tahun:S.tahun })]).then(function (x) {
+      S.dasbor = { tahun:S.tahun, t:x[0], skpd:x[1].skpd, periode:x[2].periode, waktu:new Date() }; return S.dasbor;
+    });
+  }
+  function kpi(nada, ik, judul, nilai, ket, ekstra) {
+    return '<div class="kpi n-' + nada + '"><div class="kpi-j">' + judul + '<i></i></div>' +
+      '<div class="kpi-n">' + String(nilai).replace(/^Rp /, '<small class="rp">Rp</small>') + '</div><div class="kpi-k">' + ket + '</div>' + (ekstra || '') + '</div>';
+  }
+  function batang(label, nilai, maks, teks, nada, nilai2) {
+    var p = maks ? Math.max(nilai ? 1 : 0, nilai / maks * 100) : 0, p2 = maks && nilai2 ? nilai2 / maks * 100 : 0;
+    return '<div class="bt"><div class="bt-l" title="' + esc(label) + '">' + esc(label) + '</div><div class="bt-r"><span class="w-' + (nada || 'utama') + '" style="width:' + p.toFixed(1) + '%"></span>' +
+      (p2 ? '<span class="w-emas" style="width:' + p2.toFixed(1) + '%"></span>' : '') + '</div><div class="bt-n">' + teks + '</div></div>';
+  }
+  function donat(bagian, tot) {
+    var r = 50, k = 2 * Math.PI * r, mulai = 0, jml = bagian.reduce(function (a, b) { return a + b[1]; }, 0);
+    var busur = jml ? bagian.filter(function (b) { return b[1]; }).map(function (b) { var pj = b[1] / jml * k, s = '<circle r="' + r + '" cx="70" cy="70" fill="none" stroke-width="14" class="d-' + b[2] + '" stroke-dasharray="' + Math.max(pj - 2, 0.5).toFixed(2) + ' ' + (k - Math.max(pj - 2, 0.5)).toFixed(2) + '" stroke-dashoffset="' + (-mulai).toFixed(2) + '" transform="rotate(-90 70 70)"/>'; mulai += pj; return s; }).join('') : '';
+    return '<svg viewBox="0 0 140 140" class="donat" role="img" aria-label="Komposisi jenis ASN"><circle r="' + r + '" cx="70" cy="70" fill="none" stroke-width="14" class="d-latar"/>' + busur + '<text x="70" y="72" class="d-angka">' + angka(tot) + '</text><text x="70" y="90" class="d-ket">pegawai</text></svg>';
+  }
+  function tren(data, bulanPilih) {
+    var maks = Math.max.apply(null, data.map(function (d) { return Math.max(d[0], d[1]); }).concat([1]));
+    var W = 680, Hh = 250, kiri = 56, bawah = 28, atas = 10, lebar = (W - kiri - 6) / 12, tinggi = Hh - bawah - atas, g = '';
+    for (var i = 0; i <= 4; i++) { var y = atas + tinggi * (1 - i / 4); g += '<line x1="' + kiri + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" class="t-grid"/><text x="' + (kiri - 8) + '" y="' + (y + 4) + '" class="t-sumbu" text-anchor="end">' + (i ? rpR(maks * i / 4).replace('Rp ', '') : '0') + '</text>'; }
+    data.forEach(function (d, m) {
+      var tengah = kiri + m * lebar + lebar / 2, bw = Math.min(14, lebar * 0.3);
+      if (m + 1 === bulanPilih) g += '<rect x="' + (kiri + m * lebar + 2).toFixed(1) + '" y="' + atas + '" width="' + (lebar - 4).toFixed(1) + '" height="' + tinggi + '" rx="6" class="t-sorot"/>';
+      [[d[0], 't-g', -bw - 1, 'PPh gaji'], [d[1], 't-t', 1, 'PPh TPP']].forEach(function (z) { var h = z[0] / maks * tinggi;
+        g += '<rect x="' + (tengah + z[2]).toFixed(1) + '" y="' + (atas + tinggi - h).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="3" class="' + z[1] + '"><title>' + BULAN[m + 1] + ' · ' + z[3] + ' ' + rpR(z[0]) + '</title></rect>'; });
+      g += '<text x="' + tengah.toFixed(1) + '" y="' + (Hh - 8) + '" class="t-sumbu' + (m + 1 === bulanPilih ? ' t-aktif' : '') + '" text-anchor="middle">' + BULAN[m + 1].slice(0, 3) + '</text>';
+    });
+    return '<svg viewBox="0 0 ' + W + ' ' + Hh + '" class="tren" role="img" aria-label="PPh gaji dan PPh TPP per bulan">' + g + '</svg>';
+  }
+  function legenda() { return '<div class="legenda"><span><i class="w-utama"></i>PPh gaji</span><span><i class="w-emas"></i>PPh TPP</span></div>'; }
+  function vDasbor() {
+    $('isi').innerHTML = '<div class="memuat"><span class="putar"></span>Memuat data tahun ' + S.tahun + '… data setahun bisa 10–30 detik.</div>';
+    ambilDasbor(false).then(gambarDasbor).catch(function (e) { pesan($('isi'), 'galat', esc(e.message)); });
+  }
+  function gambarDasbor(D) {
+    var t = D.t, admin = isAdmin();
+    var adaBulan = {}; t.gaji.forEach(function (r) { if (r[1] === 'INDUK') adaBulan[r[0]] = 1; }); t.tpp.forEach(function (r) { adaBulan[r[0]] = 1; });
+    var akhir = Math.max.apply(null, Object.keys(adaBulan).map(Number).concat([0]));
+    var m = S.bulanDasbor || akhir || (new Date().getMonth() + 1);
+    var induk = {}, asn = { PNS:0, P3K:0, PEJABAT:0 }, pphG = 0, perSkpd = {};
+    var sk = function (n) { return perSkpd[n] || (perSkpd[n] = { g:0, t:0 }); };
+    t.gaji.forEach(function (r) { if (r[0] !== m) return; pphG += Number(r[9]) || 0; sk(r[4]).g += Number(r[9]) || 0;
+      if (r[1] === 'INDUK' && !induk[r[2]]) { induk[r[2]] = r; asn[r[12]] = (asn[r[12]] || 0) + 1; } });
+    var nilaiT = 0, pphT = 0, sudah = {}, nipSkpd = {}, tppAsn = { PNS:0, P3K:0, PEJABAT:0 }, nipTpp = {};
+    t.tpp.forEach(function (r) { if (r[0] !== m) return; nilaiT += Number(r[5]) || 0; pphT += Number(r[7]) || 0; sk(r[4]).t += Number(r[7]) || 0;
+      if (r[1] === 'TPP') { sudah[r[4]] = (sudah[r[4]] || 0) + 1; (nipSkpd[r[2]] = nipSkpd[r[2]] || {})[r[4]] = 1; if (!nipTpp[r[2]]) { nipTpp[r[2]] = r; tppAsn[r[9]] = (tppAsn[r[9]] || 0) + 1; } } });
+    var jmlPeg = Object.keys(induk).length, adaInduk = jmlPeg > 0;
+    var tanpaGaji = adaInduk ? Object.keys(nipTpp).filter(function (n) { return !induk[n]; }) : [];
+    var duaSkpd = Object.keys(nipSkpd).filter(function (n) { return Object.keys(nipSkpd[n]).length > 1; });
+    var daftar = admin ? D.skpd : [S.user.NAMA_SKPD];
+    var belum = daftar.filter(function (s) { return !sudah[s]; });
+    var jmlSudah = daftar.length - belum.length, persen = Math.round(jmlSudah / (daftar.length || 1) * 100);
+    var cek = tanpaGaji.length + duaSkpd.length;
+    var punyaTpp = Object.keys(induk).filter(function (n) { return nipTpp[n]; }).length;
+    // kepala halaman
+    var bOpsi = []; for (var b = 1; b <= 12; b++) bOpsi.push([b, BULAN[b] + (adaBulan[b] ? '' : ' · kosong')]);
+    $('aksiHal').innerHTML = '<span class="stempel">Diperbarui ' + D.waktu.toLocaleTimeString('id-ID', { hour:'2-digit', minute:'2-digit' }) + '</span>' +
+      '<label class="sebaris"><span class="lbl">Bulan</span><select id="dBulan">' + opsi(bOpsi, m) + '</select></label>' +
+      '<button class="ke2 tombol-ik" id="dSegar" title="Ambil data terbaru">' + ikon('segar') + 'Segarkan</button>';
+    $('dBulan').onchange = function () { S.bulanDasbor = Number(this.value); gambarDasbor(D); };
+    $('dSegar').onclick = function () { jalan('Mengambil data terbaru…', ambilDasbor(true)).then(gambarDasbor); };
+    var h = '<div class="sapa"><div><h2>Ringkasan ' + BULAN[m] + ' ' + S.tahun + '</h2><p>' + (admin ? 'Seluruh SKPD Kabupaten Hulu Sungai Utara' : esc(rapi(S.user.NAMA_SKPD))) + '</p></div></div>';
+    // kartu angka
+    var prog = '<div class="kpi-p"><span style="width:' + persen + '%"></span></div>';
+    h += '<div class="kpi-baris">' +
+      kpi('utama', 'pegawai', 'Pegawai digaji', angka(jmlPeg), adaInduk ? 'PNS ' + angka(asn.PNS) + ' · P3K ' + angka(asn.P3K) : 'Gaji induk belum diunggah') +
+      (admin ? kpi('baik', 'centang', 'SKPD sudah unggah TPP', jmlSudah + '<small> / ' + daftar.length + '</small>', belum.length ? belum.length + ' SKPD belum unggah' : 'Semua SKPD sudah unggah', prog)
+             : kpi(sudah[S.user.NAMA_SKPD] ? 'baik' : 'bahaya', 'centang', 'TPP ' + BULAN[m], sudah[S.user.NAMA_SKPD] ? 'Sudah' : 'Belum', sudah[S.user.NAMA_SKPD] ? angka(sudah[S.user.NAMA_SKPD]) + ' pegawai tersimpan' : 'Belum diunggah')) +
+      kpi('biru', 'uang', 'Nilai TPP', rpR(nilaiT), 'Sebelum pajak') +
+      kpi('ungu', 'struk', 'PPh gaji', rpR(pphG), 'Dari data gaji') +
+      kpi('oranye', 'persen', 'PPh TPP', rpR(pphT), 'Total PPh ' + rpR(pphG + pphT)) +
+      kpi('bahaya', 'awas', 'Perlu dicek', angka(cek), cek ? 'Tanpa gaji ' + angka(tanpaGaji.length) + ' · ganda ' + angka(duaSkpd.length) : 'Tidak ada temuan') + '</div>';
+    // pemberitahuan
+    if (admin && belum.length) h += '<div class="seru waspada"><div class="seru-ik">' + ikon('awas') + '</div><div class="seru-isi"><div class="seru-j"><b>' + belum.length + ' SKPD belum mengunggah TPP ' + BULAN[m] + '</b><button class="ke2 kecil" id="dBelum">' + ikon('unduh') + 'Unduh daftar</button></div>' +
+      '<ul class="daftar-skpd">' + belum.map(function (s) { return '<li>' + esc(rapi(s)) + '</li>'; }).join('') + '</ul></div></div>';
+    if (!admin && !sudah[S.user.NAMA_SKPD]) h += '<div class="seru waspada"><div class="seru-ik">' + ikon('awas') + '</div><div class="seru-isi"><div class="seru-j"><b>TPP ' + BULAN[m] + ' belum diunggah</b><button class="kecil" id="dKeTpp">Buka Hitung TPP</button></div><p>Unggah file TPP di menu Hitung TPP, lalu klik Simpan.</p></div></div>';
+    if (cek) h += '<div class="seru bahaya"><div class="seru-ik">' + ikon('awas') + '</div><div class="seru-isi"><div class="seru-j"><b>' + angka(cek) + ' data TPP perlu dicek</b><button class="ke2 kecil" id="dCek">' + ikon('unduh') + 'Unduh daftar</button></div><p>' +
+      (tanpaGaji.length ? angka(tanpaGaji.length) + ' NIP ada di TPP tetapi tidak ada di gaji induk. ' : '') + (duaSkpd.length ? angka(duaSkpd.length) + ' NIP diunggah oleh lebih dari 1 SKPD.' : '') + '</p></div></div>';
+    // baris 1: tren + jenis ASN
+    var dt = []; for (var q = 1; q <= 12; q++) dt.push([0, 0]);
+    t.gaji.forEach(function (r) { if (r[0] >= 1 && r[0] <= 12) dt[r[0] - 1][0] += Number(r[9]) || 0; });
+    t.tpp.forEach(function (r) { if (r[0] >= 1 && r[0] <= 12) dt[r[0] - 1][1] += Number(r[7]) || 0; });
+    var totTh = dt.reduce(function (a, d) { return a + d[0] + d[1]; }, 0);
+    h += '<div class="panel-baris"><div class="panel"><div class="panel-k"><div><h3>PPh per bulan</h3><p>Tahun ' + S.tahun + ' · total ' + rpR(totTh) + '</p></div>' + legenda() + '</div><div class="panel-isi">' + tren(dt, m) + '</div></div>' +
+      '<div class="panel"><div class="panel-k"><div><h3>Jenis ASN</h3><p>Pegawai digaji ' + BULAN[m] + '</p></div></div><div class="panel-isi donat-baris">' + donat([['PNS', asn.PNS, 'pns'], ['P3K', asn.P3K, 'p3k'], ['Pejabat', asn.PEJABAT || 0, 'pjb']], jmlPeg) +
+      '<table class="d-tabel"><thead><tr><th></th><th>Digaji</th><th>Ada TPP</th></tr></thead><tbody>' + [['PNS', asn.PNS, tppAsn.PNS, 'pns'], ['P3K', asn.P3K, tppAsn.P3K, 'p3k'], ['Pejabat', asn.PEJABAT || 0, tppAsn.PEJABAT || 0, 'pjb']].map(function (x) {
+        return '<tr><td><i class="d-' + x[3] + '"></i>' + x[0] + '</td><td>' + angka(x[1]) + '</td><td>' + angka(x[2]) + '</td></tr>'; }).join('') + '</tbody></table></div></div></div>';
+    // baris 2: per SKPD + kelengkapan
+    var urut = Object.keys(perSkpd).map(function (s) { return [s, perSkpd[s].g, perSkpd[s].t]; }).sort(function (a, b) { return (b[1] + b[2]) - (a[1] + a[2]); }).slice(0, 10);
+    var mk = urut.length ? urut[0][1] + urut[0][2] : 1, maksPeg = Math.max(jmlPeg, 1);
+    var kel = '<div class="panel"><div class="panel-k"><div><h3>Kelengkapan data</h3><p>' + BULAN[m] + ' ' + S.tahun + '</p></div></div><div class="panel-isi">' +
+      batang('Pegawai digaji', jmlPeg, maksPeg, angka(jmlPeg), 'utama') +
+      batang('Pegawai sudah ada TPP', punyaTpp, maksPeg, angka(punyaTpp) + '<small> ' + Math.round(punyaTpp / maksPeg * 100) + '%</small>', 'baik') +
+      (admin ? batang('SKPD sudah unggah TPP', jmlSudah, daftar.length, jmlSudah + ' / ' + daftar.length, 'baik') + batang('SKPD belum unggah TPP', belum.length, daftar.length, angka(belum.length), 'waspada') : '') +
+      batang('TPP tanpa data gaji', tanpaGaji.length, maksPeg, angka(tanpaGaji.length), 'bahaya') +
+      batang('NIP di lebih dari 1 SKPD', duaSkpd.length, maksPeg, angka(duaSkpd.length), 'bahaya') + '</div></div>';
+    if (admin) h += '<div class="panel-baris dua"><div class="panel"><div class="panel-k"><div><h3>PPh per SKPD</h3><p>10 terbesar · ' + BULAN[m] + '</p></div>' + legenda() + '</div><div class="panel-isi">' +
+      (urut.length ? urut.map(function (u) { return batang(rapi(u[0]), u[1], mk, rpR(u[1] + u[2]), 'utama', u[2]); }).join('') : '<p class="kosong">Belum ada data bulan ini.</p>') + '</div></div>' + kel + '</div>';
+    else h += kel;
+    // data tersimpan
+    var p = D.periode, sel = function (jd, b, js) { var x = p.filter(function (z) { return z.JENIS_DATA === jd && Number(z.BULAN) === b && z.JENIS === js; })[0]; return x ? '<span class="ok">' + rp(x.JUMLAH_BARIS) + '</span>' : '<span class="tidak">–</span>'; };
+    var baris = [['GAJI','INDUK','Gaji induk'],['GAJI','G13','Gaji ke-13'],['GAJI','THR','THR'],['TPP','TPP','TPP (semua SKPD)'],['TPP','TPP13','TPP ke-13'],['TPP','THRTPP','THR TPP']];
+    var g = '<div class="tabel"><table class="grid12"><thead><tr><th style="text-align:left">Data</th>'; for (var c = 1; c <= 12; c++) g += '<th>' + BULAN[c].slice(0, 3) + '</th>';
+    g += '</tr></thead><tbody>' + baris.map(function (x) { var tr = '<tr><td style="text-align:left">' + x[2] + '</td>'; for (var c = 1; c <= 12; c++) tr += '<td>' + sel(x[0], c, x[1]) + '</td>'; return tr + '</tr>'; }).join('') + '</tbody></table></div>';
+    h += '<div class="panel"><div class="panel-k"><div><h3>Data tersimpan per bulan</h3><p>Angka = jumlah baris pegawai yang tersimpan</p></div></div><div class="panel-isi">' + g + '</div></div>';
+    $('isi').innerHTML = h;
+    if ($('dBelum')) $('dBelum').onclick = function () { unduhXlsx('SKPD_Belum_Unggah_TPP_' + S.tahun + '_' + ('0' + m).slice(-2) + '.xlsx', [{ nama:'BELUM', data:[['NO','SKPD']].concat(belum.map(function (s, i) { return [i + 1, s]; })), lebar:[5,50] }]); };
+    if ($('dKeTpp')) $('dKeTpp').onclick = function () { S.tab = 'tpp'; tampil(); };
+    if ($('dCek')) $('dCek').onclick = function () {
+      var d = [['NO','MASALAH','NIP','NAMA','SKPD']];
+      tanpaGaji.forEach(function (n) { d.push([d.length, 'Ada di TPP, tidak ada di gaji induk', n, nipTpp[n][3], nipTpp[n][4]]); });
+      duaSkpd.forEach(function (n) { d.push([d.length, 'NIP diunggah lebih dari 1 SKPD', n, (nipTpp[n] || [])[3], Object.keys(nipSkpd[n]).join(' | ')]); });
+      unduhXlsx('TPP_Perlu_Dicek_' + S.tahun + '_' + ('0' + m).slice(-2) + '.xlsx', [{ nama:'CEK', data:d, lebar:[5,36,22,32,50] }]);
+    };
   }
 
   /* ---------- GAJI ---------- */
@@ -515,7 +646,9 @@
     if (typeof LOGO_URL === 'string' && LOGO_URL) ['lambangLogin','lambangAtas'].forEach(function (id) { $(id).classList.add('gambar'); $(id).innerHTML = '<img src="' + esc(LOGO_URL) + '" alt="Lambang Kabupaten Hulu Sungai Utara">'; });
     var th = new Date().getFullYear(), opsiTh = []; for (var y = th - 2; y <= th + 1; y++) opsiTh.push(y);
     $('tahun').innerHTML = opsi(opsiTh, th);
-    $('tahun').onchange = function () { S.tahun = Number(this.value); tampil(); };
+    $('tahun').onchange = function () { S.tahun = Number(this.value); S.bulanDasbor = null; tampil(); };
+    $('bMenu').onclick = function () { document.body.classList.toggle('menu-buka'); };
+    $('latarGelap').onclick = function () { document.body.classList.remove('menu-buka'); };
     $('fLogin').onsubmit = function (e) {
       e.preventDefault();
       jalan('Masuk…', api('login', { username:$('lUser').value, pin:$('lPin').value })).then(function (j) { S.token = j.token; S.user = j.user; simpanSesi(); $('lPin').value = ''; tampil(); })
@@ -527,7 +660,7 @@
       jalan('Menyimpan…', api('changePin', { oldPin:$('gLama').value, newPin:$('gBaru').value })).then(function (j) { S.user = j.user; simpanSesi(); ['gLama','gBaru','gUlang'].forEach(function (i) { $(i).value = ''; }); alert('PIN berhasil diganti.'); tampil(); })
         .catch(function (e) { pesan($('gPesan'), 'galat', esc(e.message)); });
     };
-    $('bKeluar').onclick = function () { hapusSesi(); tampil(); };
+    $('bKeluar').onclick = function () { hapusSesi(); S.dasbor = null; tampil(); };
     $('bGantiPin').onclick = function () { S.user.WAJIB_GANTI = true; tampil(); };
     bacaSesi(); tampil();
   }
