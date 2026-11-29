@@ -4,7 +4,7 @@
   var H = window.Hitung;
   var S = { token:null, user:null, tahun:new Date().getFullYear(), tab:'dasbor', dasbor:null, bulanDasbor:null, hasilTpp:null, hasilRampung:null };
   var BULAN = ['','Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
-  var JENIS_GAJI = [['INDUK','Gaji Induk'],['G13','Gaji ke-13'],['THR','THR'],['RAPEL','Rapel / Kekurangan'],['LAIN','Lainnya']];
+  var JENIS_GAJI = [['INDUK','Gaji Induk'],['G13','Gaji ke-13'],['THR','THR'],['RAPEL','Rapel / Kekurangan'],['SUSULAN','Gaji Susulan'],['TERUSAN','Gaji Terusan'],['LAIN','Lainnya']];
   var JENIS_TPP = [['TPP','TPP Bulanan'],['TPP13','TPP ke-13'],['THRTPP','THR TPP'],['RAPELTPP','Rapel TPP']];
   var $ = function (id) { return document.getElementById(id); };
   var isAdmin = function () { return S.user && S.user.ROLE === 'ADMIN'; };
