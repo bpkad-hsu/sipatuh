@@ -10,6 +10,7 @@
   var isAdmin = function () { return S.user && S.user.ROLE === 'ADMIN'; };
 
   /* ---------- alat bantu ---------- */
+  function normalTeks(x) { return String(x || '').replace(/\s+/g, ' ').trim().toUpperCase(); }
   function rp(x) { if (x === null || x === undefined || x === '') return ''; var n = Number(x); return isFinite(n) ? Math.round(n).toLocaleString('id-ID') : String(x); }
   function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function num(x) { if (typeof x === 'number') return x; var s = String(x || '').replace(/[^\d,.\-]/g, ''); if (/,\d{1,2}$/.test(s) && s.indexOf('.') >= 0) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/[.,](?=\d{3}(\D|$))/g, '').replace(',', '.'); var n = Number(s); return isFinite(n) ? n : 0; }
@@ -172,7 +173,8 @@
   };
   function ikon(n, k) { return '<svg viewBox="0 0 24 24" class="' + (k || 'ik') + '" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (IKON[n] || '') + '</svg>'; }
   var SINGKAT = ['DPRD','SDM','RSUD','BPBD','DPMPTSP','DPPKB','BPKAD','SKPD','TPP','HSU','PB','PK','SATPOLPP&PK','P3K','PNS','SD','SMP','TK','SDN'];
-  function rapi(s) { return String(s || '').toLowerCase().replace(/[^\s,.()\-]+/g, function (w) { var U = w.toUpperCase(); if (SINGKAT.indexOf(U) >= 0) return U; if (['dan','di','ke'].indexOf(w) >= 0) return w; return w.charAt(0).toUpperCase() + w.slice(1); }).replace(/^./, function (c) { return c.toUpperCase(); }); }
+  function rapi(s) { if (!/\s/.test(String(s || '').trim())) return String(s || '').trim(); // singkatan satu kata (DISDIK, DP3A) tetap huruf besar
+    return String(s || '').toLowerCase().replace(/[^\s,.()\-]+/g, function (w) { var U = w.toUpperCase(); if (SINGKAT.indexOf(U) >= 0) return U; if (['dan','di','ke'].indexOf(w) >= 0) return w; return w.charAt(0).toUpperCase() + w.slice(1); }).replace(/^./, function (c) { return c.toUpperCase(); }); }
   function rpR(n) { n = Number(n) || 0; var a = Math.abs(n), f = function (x, d) { return x.toLocaleString('id-ID', { maximumFractionDigits:d }); };
     if (a >= 1e9) return 'Rp ' + f(n / 1e9, 2) + ' M'; if (a >= 1e6) return 'Rp ' + f(n / 1e6, 1) + ' jt'; return 'Rp ' + rp(n); }
   function angka(n) { return (Number(n) || 0).toLocaleString('id-ID'); }
@@ -619,6 +621,8 @@
       '<label>PIN awal / reset PIN <input id="aPin" placeholder="kosongkan bila tidak diubah"></label>' +
       '<label>Aktif <select id="aAktif"><option value="1">Ya</option><option value="0">Tidak</option></select></label><button id="aSimpan">Simpan</button></div>' +
       '<div class="info">Pengguna baru & PIN yang di-reset <b>wajib ganti PIN</b> saat login berikutnya. Nama SKPD diambil dari sheet MAP_SATKER (kolom SKPD) di spreadsheet.</div></div>' +
+      '<div class="kartu"><h2>Impor banyak pengguna dari Excel</h2><div class="baris"><label>File Excel pengguna <input type="file" id="iFile" accept=".xlsx,.xls,.csv"></label><button class="ke2" id="iContoh">Unduh contoh format</button></div>' +
+      '<div class="info">Kolom yang dibaca: <b>USERNAME</b>, <b>SKPD</b> (atau NAMA SKPD), <b>PIN</b>, dan boleh ada <b>PERAN</b> (SKPD/ADMIN). File dibaca di komputer ini; PIN langsung dikirim ke database dan disimpan teracak, tidak ditampilkan. Username yang sudah ada akan diperbarui (PIN di-reset bila diisi).</div><div id="iHasil"></div></div>' +
       '<div class="kartu"><h2>Daftar pengguna</h2><div id="aDaftar">Memuat…</div></div>' +
       '<div class="kartu"><h2>Peta Satker → SKPD</h2><p>Setiap satker di file gaji (mis. SD, Puskesmas, Bagian) dipetakan ke SKPD pemilik anggaran. Ubah langsung di sheet <b>MAP_SATKER</b> pada spreadsheet bila ada satker baru.</p><button class="ke2" id="aPeta">Unduh peta satker</button></div>';
     var muatDaftar = function () {
@@ -632,6 +636,49 @@
     $('aSimpan').onclick = function () {
       var d = { USERNAME:$('aUser').value.trim().toLowerCase(), NAMA_SKPD:$('aSkpd').value, ROLE:$('aRole').value, PIN:$('aPin').value.trim(), AKTIF:$('aAktif').value === '1' };
       jalan('Menyimpan…', api('adminSaveUser', { data:d })).then(function () { alert('Tersimpan.'); $('aPin').value = ''; muatDaftar(); });
+    };
+    var skpdResmi = [];
+    var petaSatker = {};
+    api('daftarSkpd').then(function (j) { skpdResmi = ['BPKAD'].concat(j.skpd); });
+    api('getMap').then(function (j) { (j.map || []).forEach(function (r) { petaSatker[normalTeks(r[0])] = String(r[1]); }); }).catch(function () {});
+    $('iContoh').onclick = function () { unduhXlsx('Contoh_Impor_Pengguna.xlsx', [{ nama:'PENGGUNA', data:[['USERNAME','SKPD','PIN','PERAN'],['disdik','DISDIK','(isi PIN awal)','SKPD'],['amsel','KECAMATAN AMUNTAI SELATAN','(isi PIN awal)','SKPD']], lebar:[16,40,16,10] }]); };
+    $('iFile').onchange = function () {
+      var f = this.files[0]; if (!f) return;
+      bacaFile(f).then(function (wb) {
+        var rows = [], cocok = {}; skpdResmi.forEach(function (x) { cocok[normalTeks(x)] = x; });
+        wb.SheetNames.forEach(function (nm) {
+          var r = barisSheet(wb.Sheets[nm]); var k = cariKepala(r, function (c) { return /^USER( ?NAME)?$/.test(c); }); if (k < 0) return;
+          var h = r[k].map(function (c) { return String(c).replace(/\s+/g, ' ').trim().toUpperCase(); });
+          var ci = function (re) { for (var i = 0; i < h.length; i++) if (re.test(h[i])) return i; return -1; };
+          var I = { u:ci(/^USER( ?NAME)?$/), s:ci(/SKPD|INSTANSI|OPD/), p:ci(/^PIN|PASSWORD|SANDI/), r:ci(/PERAN|ROLE/) };
+          for (var i = k + 1; i < r.length; i++) {
+            var u = String(r[i][I.u] || '').trim().toLowerCase(); if (!u) continue;
+            var sk = I.s >= 0 ? String(r[i][I.s] || '').trim() : '', pin = I.p >= 0 ? String(r[i][I.p] === undefined ? '' : r[i][I.p]).trim() : '';
+            var peran = I.r >= 0 && /ADMIN/i.test(String(r[i][I.r])) ? 'ADMIN' : 'SKPD';
+            var resmi = cocok[normalTeks(sk)] || petaSatker[normalTeks(sk)] || '', masalah = []; // nama lengkap (mis. DINAS PENDIDIKAN DAN KEBUDAYAAN) dicocokkan lewat peta satker
+            if (!/^[a-z0-9_.]{3,30}$/.test(u)) masalah.push('username tidak sah');
+            if (!resmi) masalah.push('SKPD tidak ada di peta');
+            if (pin && pin.length < 6) masalah.push('PIN < 6 karakter');
+            rows.push({ u:u, skpd:resmi || sk, pin:pin, peran:peran, masalah:masalah });
+          }
+        });
+        if (!rows.length) return pesan($('iHasil'), 'galat', 'Tidak ada baris terbaca. Pastikan ada kolom USERNAME, SKPD, PIN.');
+        var bagus = rows.filter(function (x) { return !x.masalah.length; });
+        $('iHasil').innerHTML = '<div class="tabel" style="margin-top:12px"><table><thead><tr><th>No</th><th>Username</th><th>SKPD</th><th>Peran</th><th>PIN</th><th>Status</th></tr></thead><tbody>' +
+          rows.map(function (x, i) { return '<tr' + (x.masalah.length ? ' class="merah"' : '') + '><td>' + (i + 1) + '</td><td>' + esc(x.u) + '</td><td>' + esc(x.skpd) + '</td><td>' + x.peran + '</td><td>' + (x.pin ? '••••••' : '(tidak diisi)') + '</td><td>' + (x.masalah.length ? esc(x.masalah.join(', ')) : 'Siap') + '</td></tr>'; }).join('') +
+          '</tbody></table></div><div class="baris" style="margin-top:14px"><button id="iSimpan"' + (bagus.length ? '' : ' disabled') + '>Simpan ' + bagus.length + ' pengguna</button></div>' +
+          (rows.length - bagus.length ? '<div class="peringatan">' + (rows.length - bagus.length) + ' baris merah tidak akan disimpan. Perbaiki di Excel lalu pilih file lagi.</div>' : '');
+        $('iSimpan').onclick = function () {
+          if (!confirm('Simpan ' + bagus.length + ' pengguna? Pengguna baru & yang PIN-nya diisi wajib ganti PIN saat login.')) return;
+          var gagal = [], n = 0;
+          var jalanSatu = function (i) {
+            if (i >= bagus.length) { muat(false); $('iFile').value = ''; pesan($('iHasil'), gagal.length ? 'peringatan' : 'info', (bagus.length - gagal.length) + ' pengguna tersimpan.' + (gagal.length ? '<br>Gagal: ' + gagal.map(esc).join('<br>') : '')); muatDaftar(); return; }
+            var x = bagus[i]; muat(true, 'Menyimpan ' + (i + 1) + ' dari ' + bagus.length + '…');
+            api('adminSaveUser', { data:{ USERNAME:x.u, NAMA_SKPD:x.skpd, ROLE:x.peran, PIN:x.pin, AKTIF:true } }).catch(function (e) { gagal.push(x.u + ': ' + e.message); }).then(function () { jalanSatu(i + 1); });
+          };
+          jalanSatu(0);
+        };
+      }).catch(function (e) { pesan($('iHasil'), 'galat', esc(e.message)); });
     };
     $('aPeta').onclick = function () {
       jalan('Mengambil…', api('getMap')).then(function (j) { unduhXlsx('Peta_Satker_SKPD.xlsx', [{ nama:'MAP', data:[['SATKER','SKPD']].concat(j.map), lebar:[60,34] }]); });
