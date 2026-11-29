@@ -55,6 +55,37 @@
     return { nip:String(v || '').replace(/\s/g, ''), rusak:false };
   }
 
+  /** Salinan utuh file SIMGAJI (semua kolom, urutan & jenis isi sama) untuk diunduh SKPD lalu diunggah ke SIPD.
+   *  Kode Bank / Nama Bank yang kosong diisi sama: 122 / BPD KALSEL. */
+  var BANK_KODE = '122', BANK_NAMA = 'BPD KALSEL';
+  function mentahGaji(wb) {
+    var kolom = null, rows = [], isiBank = 0;
+    wb.SheetNames.forEach(function (nm) {
+      var ws = wb.Sheets[nm]; if (!ws['!ref']) return;
+      var rg = XLSX.utils.decode_range(ws['!ref']), all = [];
+      for (var R = rg.s.r; R <= rg.e.r; R++) { // baca sel apa adanya: teks tetap teks (termasuk teks kosong), angka tetap angka
+        var br = [];
+        for (var C = rg.s.c; C <= rg.e.c; C++) { var sel = ws[XLSX.utils.encode_cell({ r:R, c:C })];
+          br.push(!sel ? null : sel.t === 's' || sel.t === 'str' ? String(sel.v === undefined ? '' : sel.v) : sel.t === 'd' ? (sel.w || String(sel.v)) : sel.t === 'z' || sel.t === 'e' ? null : sel.v); }
+        all.push(br);
+      }
+      var k = -1; for (var i = 0; i < Math.min(all.length, 30); i++) if ((all[i] || []).some(function (c) { return String(c || '').trim().toUpperCase() === 'NIP PEGAWAI'; })) { k = i; break; }
+      if (k < 0) return;
+      var h = all[k].map(function (c) { return c === null ? null : String(c); });
+      if (!kolom) kolom = h;
+      var up = h.map(function (c) { return String(c || '').trim().toUpperCase(); });
+      var iNip = up.indexOf('NIP PEGAWAI'), iSat = up.indexOf('NAMA SATKER'), iKb = up.indexOf('KODE BANK'), iNb = up.indexOf('NAMA BANK');
+      for (var j = k + 1; j < all.length; j++) {
+        var r = all[j] || []; var n = nipTeks(r[iNip]); if (!n.nip) continue;
+        var o = []; for (var c = 0; c < h.length; c++) o.push(r[c] === undefined ? null : r[c]);
+        if (iKb >= 0 && (o[iKb] === null || String(o[iKb]).trim() === '')) { o[iKb] = BANK_KODE; isiBank++; }
+        if (iNb >= 0 && (o[iNb] === null || String(o[iNb]).trim() === '')) { o[iNb] = BANK_NAMA; }
+        rows.push([n.nip, String(r[iSat] || '').replace(/\s+/g, ' ').trim(), H.asnDariNip(n.nip), JSON.stringify(o)]);
+      }
+    });
+    return { kolom:kolom, rows:rows, isiBank:isiBank };
+  }
+
   /** File ekspor SIMGAJI (47 kolom). */
   function parseGaji(wb) {
     var hasil = [], rusak = 0;
@@ -298,40 +329,130 @@
     };
   }
 
+  /* ---------- REKAP BERSIH (format SIMGAJI) ---------- */
+  // Kode & nama SKPD versi SIMGAJI (KDSKPD/NMSKPD), dari rekap Desember 2026. Satker baru: ditebak dari awal namanya.
+  var KD_NAMA = {"001": "SEKERTARIAT DPRD   HSU", "002": "KEPALA DAERAH/ BUPATI     HSU", "003": "SEKERTARIAT KANTOR BUPATI      HSU", "004": "KTR CAMAT AMUNTAI SELATAN", "005": "KTR CAMAT AMUNTAI UTARA", "006": "KTR CAMAT AMUNTAI TENGAH", "007": "KTR CAMAT SUNGAI PANDAN", "008": "KTR CAMAT BANJANG", "009": "KTR CAMAT DANAU PANGGANG", "010": "KTR CAMAT BABIRIK", "011": "DINAS PERUMAHAN, KAWASAN PEMUKIMAN & LINGKUNGAN HIDUP", "012": "D I N A S  S O S I A L", "013": "DINAS KOMUNIKASI, INFORMATIKA DAN PERSANDIAN", "014": "BADAN PENANGULANGAN BENCANA DAERAH", "015": "BADAN PENGELOLAAN KEUANGAN DAN ASET DAERAH", "016": "BADAN PENDAPATAN DAERAH", "017": "INSPEKTORAT", "018": "BADAN PERENCANAAN PEMBANGUNAN, RISET DAN INOVASI DAERAH", "019": "DINAS PERPUSTAKAAN DAN KEARSIPAN", "020": "DINAS PEMBERDAYAAN MASYARAKAT DAN DESA", "021": "DINAS KEPENDUDUKAN DAN PENCATATAN SIPIL", "022": "BADAN KEPEGAWAIAN DAN PENGEMBANGAN SDM", "023": "DINAS PEKERJAAN UMUM DAN PENATAAN RUANG", "025": "DINAS PERHUBUNGAN", "026": "DINAS KESEHATAN", "027": "RSUD PEMBALAH BATUNG", "028": "DINAS PENDIDIKAN DAN KEBUDAYAAN", "029": "PENYELENGARAAN  TAMAN KANAK-KANAK", "030": "PENYELENGGARAAN GURU-GURU SD NEGERI", "031": "DINAS PERTANIAN", "032": "DINAS KEPEMUDAAN, OLAHRAGA DAN PARIWISATA", "033": "DINAS PERIKANAN", "034": "DINAS KOPERASI, USAHA KECIL MENENGAH, PERINDUSTRIAN DAN PERDAGANGAN", "035": "DINAS KETAHANAN PANGAN", "036": "SATUAN POLISI PAMONG PRAJA DAN PEMADAM KEBAKARAN", "038": "DINAS PEMBERDAYAAN PEREMPUAN DAN PERLINDUNGAN ANAK", "039": "DINAS PENANAMAN MODAL DAN PELAYANAN TERPADU SATU PINTU", "040": "KTR CAMAT HAUR GADING", "041": "KTR CAMAT SUNGAI TABUKAN", "042": "KTR CAMAT PAMINGGIR", "052": "BADAN KESATUAN BANGSA DAN POLITIK", "053": "DINAS PENGENDALIAN PENDUDUK DAN KELUARGA BERENCANA", "054": "PENYELENGGARA GURU SLTP"};
+  var KD_SATKER = {"BADAN KEPEGAWAIAN DAN PENGEMBANGAN SDM": "022", "BADAN KESATUAN BANGSA DAN POLITIK": "052", "BADAN PENANGGULANGAN BENCANA DAERAH": "014", "BADAN PENDAPATAN DAERAH": "016", "BADAN PENGELOLAAN KEUANGAN DAN ASET DAERAH": "015", "BADAN PERENCANAAN PEMBANGUNAN, RISET DAN INOVASI DAERAH": "018", "BAGIAN HUKUM": "003", "BAGIAN KESEJAHTERAAN RAKYAT": "003", "BAGIAN ORGANISASI": "003", "BAGIAN PEMBANGUNAN": "003", "BAGIAN PENGADAAN BARANG DAN JASA": "003", "BAGIAN PEREKONOMIAN DAN SUMBER DAYA ALAM": "003", "BAGIAN TATA HUMAS & PROTOKOL": "003", "BAGIAN TATA PEMERINTAHAN": "003", "BAGIAN UMUM": "003", "DINAS KEPEMUDAAN, OLAH RAGA DAN PARIWISATA": "032", "DINAS KEPENDUDUKAN DAN PENCATATAN SIPIL": "021", "DINAS KESEHATAN": "026", "DINAS KETAHANAN PANGAN": "035", "DINAS KOMUNIKASI , INFORMATIKA DAN PERSANDIAN": "013", "DINAS KOPERASI, USAHA KECIL MENENGAH, PERINDUSTRIAN DAN PERDAGANGAN": "034", "DINAS PEKERJAAN UMUM DAN PENATAAN RUANG": "023", "DINAS PEMBERDAYAAN MASYARAKAT DAN DESA": "020", "DINAS PEMBERDAYAAN PEREMPUAN DAN PERLINDUNGAN ANAK": "038", "DINAS PENANAMAN MODAL, PELAYANAN TERPADU SATU PINTU": "039", "DINAS PENDIDIKAN": "028", "DINAS PENDIDIKAN DAN KEBUDAYAAN": "028", "DINAS PENGENDALIAN PENDUDUK DAN KELUARGA BERENCANA": "053", "DINAS PERHUBUNGAN": "025", "DINAS PERIKANAN": "033", "DINAS PERPUSTAKAAN DAN KEARSIPAN": "019", "DINAS PERTANIAN": "031", "DINAS PERUMAHAN, KAWASAN PEMUKIMAN DAN LINGKUNGAI HIDUP": "011", "DINAS SOSIAL": "012", "INSPEKTORAT": "017", "KELURAHAN ANTASARI": "006", "KELURAHAN KEBUN SARI": "006", "KELURAHAN MURUNG SARI": "006", "KELURAHAN PALIWARA": "006", "KELURAHAN SUNGAI MALANG": "006", "KEPALA DAERAH": "002", "KTR CAMAT BANJANG": "008", "KTR CAMAT DANAU PANGGANG": "009", "KTR CAMAT HAUR GADING": "040", "KTR CAMAT PAMINGGIR": "042", "KTR CAMAT SUNGAI PANDAN": "007", "KTR CAMAT SUNGAI TABUKAN": "041", "KTR.CAMAT AMUNTAI SELATAN": "004", "KTR.CAMAT AMUNTAI TENGAH": "006", "KTR.CAMAT AMUNTAI UTARA": "005", "KTR.CAMAT BABIRIK": "010", "PUSKESMAS ALABIO": "026", "PUSKESMAS AMUNTAI SELATAN": "026", "PUSKESMAS BABIRIK": "026", "PUSKESMAS BANJANG": "026", "PUSKESMAS DANAU PANGGANG": "026", "PUSKESMAS GUNTUNG": "026", "PUSKESMAS HAUR GADING": "026", "PUSKESMAS PAMINGGIR": "026", "PUSKESMAS PASAR SABTU": "026", "PUSKESMAS SAPALA": "026", "PUSKESMAS SUNGAI KARIAS": "026", "PUSKESMAS SUNGAI MALANG": "026", "PUSKESMAS SUNGAI TURAK": "026", "RSUD PEMBALAH BATUNG": "027", "SATUAN POLISI PAMONG PRAJA DAN PEMADAM KEBAKARAN": "036", "SDN AMBAHAI 1 (DANAU PANGGANG)": "030", "SDN ANTASARI 1 ( AMUNTAI II )": "030", "SDN ANTASARI 2 ( AMUNTAI II )": "030", "SDN BABIRIK HILIR 2 (DANAU PANGGANG)": "030", "SDN BABIRIK HILIR 3 (DANAU PANGGANG)": "030", "SDN BABIRIK HULU (DANAU PANGGANG)": "030", "SDN BANJANG 1 ( AMUNTAI II )": "030", "SDN BANJANG 2 ( AMUNTAI II )": "030", "SDN BANUA HANYAR 1 (SUNGAI PANDAN)": "030", "SDN BANUA HANYAR 2 (SUNGAI PANDAN)": "030", "SDN BANYU HIRANG ( WILAYAH AMUNTAI I )": "030", "SDN BANYU TAJUN DALAM (SUNGAI PANDAN)": "030", "SDN BANYU TAJUN PANGKALAN (SUNGAI PANDAN)": "030", "SDN BARARAWA (DANAU PANGGANG)": "030", "SDN BARU (DANAU PANGGANG)": "030", "SDN BARUH TABING ( AMUNTAI II )": "030", "SDN BAYUR ( WILAYAH AMUNTAI I )": "030", "SDN BERINGIN ( AMUNTAI II )": "030", "SDN BITIN (DANAU PANGGANG)": "030", "SDN CAKRU ( AMUNTAI II )": "030", "SDN CANGKERING ( WILAYAH AMUNTAI I )": "030", "SDN DANAU CERMIN ( AMUNTAI II )": "030", "SDN DANAU PANGGANG (DANAU PANGGANG)": "030", "SDN DANAU TERATE ( AMUNTAI II )": "030", "SDN DARUSSALAM (DANAU PANGGANG)": "030", "SDN GARUNGGANG ( AMUNTAI II )": "030", "SDN GELAGAH HULU (SUNGAI PANDAN)": "030", "SDN GUNTUNG ( AMUNTAI II )": "030", "SDN HAMBUKU HILIR (DANAU PANGGANG)": "030", "SDN HAMBUKU LIMA (DANAU PANGGANG)": "030", "SDN HAMBUKU PASAR (SUNGAI PANDAN)": "030", "SDN HAMBUKU RAYA (SUNGAI PANDAN)": "030", "SDN HARUSAN ( WILAYAH AMUNTAI I )": "030", "SDN HAUR GADING ( WILAYAH AMUNTAI I )": "030", "SDN ILIR MESJID ( WILAYAH AMUNTAI I )": "030", "SDN JALAN LURUS (SUNGAI PANDAN)": "030", "SDN JUMBA 1 ( WILAYAH AMUNTAI I )": "030", "SDN JUMBA 2 ( WILAYAH AMUNTAI I )": "030", "SDN KALUDAN KECIL ( AMUNTAI II )": "030", "SDN KALUDAN LUAR ( AMUNTAI II )": "030", "SDN KALUMPANG 1 (DANAU PANGGANG)": "030", "SDN KALUMPANG 2 (DANAU PANGGANG)": "030", "SDN KALUMPANG LUAR (DANAU PANGGANG)": "030", "SDN KAMAYAHAN ( AMUNTAI II )": "030", "SDN KAYAKAH ( WILAYAH AMUNTAI I )": "030", "SDN KEBUN SARI 1 ( AMUNTAI II )": "030", "SDN KEBUN SARI 2 ( AMUNTAI II )": "030", "SDN KERAMAT (WILAYAH AMUNTAI I)": "030", "SDN KOTA RADEN HILIR ( AMUNTAI II )": "030", "SDN KOTA RADEN HL.1 ( AMUNTAI II )": "030", "SDN KOTA RADEN HULU 2 ( AMUNTAI II )": "030", "SDN KOTA RAJA ( WILAYAH AMUNTAI I )": "030", "SDN LONGKONG (DANAU PANGGANG)": "030", "SDN MANARAP (DANAU PANGGANG)": "030", "SDN MANARAP HULU (DANAU PANGGANG)": "030", "SDN MUARA BARUH (WILAYAH AMUNTAI I )": "030", "SDN MUARA TAPUS ( AMUNTAI II )": "030", "SDN MURUNG ASAM (SUNGAI PANDAN)": "030", "SDN MURUNG KARANGAN ( AMUNTAI II )": "030", "SDN MURUNG KUPANG (DANAU PANGGANG)": "030", "SDN MURUNG PADANG ( AMUNTAI II )": "030", "SDN MURUNG PANGGANG ( WILAYAH AMUNTAI I )": "030", "SDN MURUNG PANTI (DANAU PANGGANG)": "030", "SDN MURUNG PANTI HILIR (DANAU PANGGANG)": "030", "SDN MURUNG SARI 1 ( AMUNTAI II )": "030", "SDN MURUNG SARI 2 ( AMUNTAI II )": "030", "SDN MURUNG SARI 4 ( AMUNTAI II )": "030", "SDN MURUNG SARI 5 ( AMUNTAI II )": "030", "SDN NELAYAN (SUNGAI PANDAN)": "030", "SDN PADANG BASAR ( AMUNTAI II )": "030", "SDN PADANG BASAR HULU ( AMUNTAI II )": "030", "SDN PADANG LUAR ( AMUNTAI II )": "030", "SDN PADANG TANGGUL ( WILAYAH AMUNTAI I )": "030", "SDN PAJUKUNGAN HULU 1 (DANAU PANGGANG)": "030", "SDN PAKACANGAN ( AMUNTAI II )": "030", "SDN PAL BATU (DANAU PANGGANG)": "030", "SDN PALAMPITAN 1 ( WILAYAH AMUNTAI I )": "030", "SDN PALAMPITAN HILIR ( WILAYAH AMUNTAI I )": "030", "SDN PALIMBANGAN ( WILAYAH AMUNTAI I )": "030", "SDN PALIMBANGAN GUSTI 2 ( WILAYAH AMUNTAI I )": "030", "SDN PALIMBANGAN GUSTI I ( WILAYAH AMUNTAI I )": "030", "SDN PALIWARA 1 ( WILAYAH AMUNTAI I )": "030", "SDN PALIWARA 2 ( WILAYAH AMUNTAI I )": "030", "SDN PALIWARA 3 ( WILAYAH AMUNTAI I )": "030", "SDN PAMINGGIR (DANAU PANGGANG)": "030", "SDN PAMINGGIR SEBERANG (DANAU PANGGANG)": "030", "SDN PANANGIAN ( AMUNTAI II )": "030", "SDN PANANGKALAAN HULU ( WILAYAH AMUNTAI I )": "030", "SDN PANAWAKAN ( WILAYAH AMUNTAI I )": "030", "SDN PANDAMAAN 1 (DANAU PANGGANG)": "030", "SDN PANDAMAAN 2 (DANAU PANGGANG)": "030", "SDN PANDAMAAN 3 (DANAU PANGGANG)": "030", "SDN PANDAWANAN ( AMUNTAI II )": "030", "SDN PANDULANGAN ( AMUNTAI II )": "030", "SDN PANGKALAN SARI (SUNGAI PANDAN)": "030", "SDN PANYIURAN 2 ( WILAYAH AMUNTAI I )": "030", "SDN PARARAIN (DANAU PANGGANG)": "030", "SDN PARUPUKAN (DANAU PANGGANG)": "030", "SDN PASAR SABTU (SUNGAI PANDAN)": "030", "SDN PASAR SENIN 1 ( AMUNTAI II )": "030", "SDN PASAR SENIN 2 ( AMUNTAI II )": "030", "SDN PATARIKAN ( AMUNTAI II )": "030", "SDN PAWALUTAN ( AMUNTAI II )": "030", "SDN PAWALUTAN TRANSMIGRASI ( AMUNTAI II )": "030", "SDN PEKAPURAN 1 (WILAYAH AMUNTAI I )": "030", "SDN PEKAPURAN 2 (WILAYAH AMUNTAI I )": "030", "SDN PELANJUNGAN SARI ( AMUNTAI II )": "030", "SDN PEMATANG BENTENG (SUNGAI PANDAN)": "030", "SDN PINANG KARA ( AMUNTAI II )": "030", "SDN PULAU DAMAR ( AMUNTAI II )": "030", "SDN PULAU DAMAR 2 ( AMUNTAI II )": "030", "SDN PULAU TAMBAK ( WILAYAH AMUNTAI I )": "030", "SDN PUTAT ATAS (SUNGAI PANDAN)": "030", "SDN RANTAU BUJUR TENGAH (SUNGAI PANDAN)": "030", "SDN RANTAU KARAU HILIR (SUNGAI PANDAN)": "030", "SDN RANTAU KARAU HULU (SUNGAI PANDAN)": "030", "SDN RANTAU KARAU TENGAH (SUNGAI PANDAN)": "030", "SDN RANTAWAN ( AMUNTAI II )": "030", "SDN RANTAWAN 2 ( AMUNTAI II )": "030", "SDN RINTISAN (DANAU PANGGANG)": "030", "SDN SAPALA (DANAU PANGGANG)": "030", "SDN SARANG BURUNG (DANAU PANGGANG)": "030", "SDN SUNGAI BAHADANGAN ( AMUNTAI II )": "030", "SDN SUNGAI BARING ( WILAYAH AMUNTAI I )": "030", "SDN SUNGAI DALAM 1 (DANAU PANGGANG)": "030", "SDN SUNGAI DURAIT HILIR (DANAU PANGGANG)": "030", "SDN SUNGAI DURAIT HULU (DANAU PANGGANG)": "030", "SDN SUNGAI DURAIT T (DANAU PANGGANG)": "030", "SDN SUNGAI KARIAS 2 ( AMUNTAI II )": "030", "SDN SUNGAI KARIAS 4 ( AMUNTAI II )": "030", "SDN SUNGAI KARIAS 5 ( AMUNTAI II )": "030", "SDN SUNGAI KUINI 1 (SUNGAI PANDAN)": "030", "SDN SUNGAI KUINI 2 (SUNGAI PANDAN)": "030", "SDN SUNGAI LIMAS ( WILAYAH AMUNTAI I )": "030", "SDN SUNGAI LUANG H (DANAU PANGGANG)": "030", "SDN SUNGAI MALANG 2 ( WILAYAH AMUNTAI I )": "030", "SDN SUNGAI MALANG 3 ( WILAYAH AMUNTAI I )": "030", "SDN SUNGAI MALANG 4 ( WILAYAH AMUNTAI I )": "030", "SDN SUNGAI MALANG 5 ( WILAYAH AMUNTAI I )": "030", "SDN SUNGAI MALANG 6 ( WILAYAH AMUNTAI I )": "030", "SDN SUNGAI MALANG 7 ( WILAYAH AMUNTAI I )": "030", "SDN SUNGAI PANANGAH (DANAU PANGGANG)": "030", "SDN SUNGAI PANDAN HULU (SUNGAI PANDAN)": "030", "SDN SUNGAI PANDAN TENGAH (SUNGAI PANDAN)": "030", "SDN SUNGAI PAPUYU (DANAU PANGGANG)": "030", "SDN SUNGAI PINANG (SUNGAI PANDAN)": "030", "SDN SUNGAI SANDUNG ( SUNGAI PANDAN )": "030", "SDN SUNGAI SANDUNG 2 (SUNGAI PANDAN)": "030", "SDN SUNGAI TABUKAN (SUNGAI PANDAN)": "030", "SDN SUNGAI TURAK (WILAYAH AMUNTAI I )": "030", "SDN SUNGAI TURAK DALAM ( WILAYAH AMUNTAI I )": "030", "SDN TABALONG MATI ( WILAYAH AMUNTAI I )": "030", "SDN TABING LIRING ( AMUNTAI II )": "030", "SDN TAMBAK SARI PANJI ( WILAYAH AMUNTAI I )": "030", "SDN TAMBALANG KECIL (SUNGAI PANDAN)": "030", "SDN TAMBALANGAN ( AMUNTAI II )": "030", "SDN TAMPAKANG (DANAU PANGGANG)": "030", "SDN TANGGA ULIN 1 ( AMUNTAI II )": "030", "SDN TANGGA ULIN 2 ( AMUNTAI II )": "030", "SDN TAPUS DALAM 1 (SUNGAI PANDAN)": "030", "SDN TAPUS DALAM 2 (SUNGAI PANDAN)": "030", "SDN TAYUR ( WILAYAH AMUNTAI I )": "030", "SDN TELAGA HANYAR ( WILAYAH AMUNTAI I )": "030", "SDN TELAGA MAS (DANAU PANGGANG)": "030", "SDN TELAGA SARI ( WILAYAH AMUNTAI I )": "030", "SDN TELAGA SILABA ( WILAYAH AMUNTAI I )": "030", "SDN TELUK BARU ( WILAYAH AMUNTAI I )": "030", "SDN TELUK BULUH ( AMUNTAI II )": "030", "SDN TELUK HAUR (WILAYAH AMUNTAI I )": "030", "SDN TELUK LIMBUNG (DANAU PANGGANG)": "030", "SDN TELUK MESJID (DANAU PANGGANG)": "030", "SDN TELUK MESJID 1 (SUNGAI PANDAN)": "030", "SDN TELUK MESJID 2 (SUNGAI PANDAN)": "030", "SDN TELUK SERIKAT ( AMUNTAI II )": "030", "SDN TUHURAN ( WILAYAH AMUNTAI I )": "030", "SDN UJUNG MURUNG ( WILAYAH AMUNTAI I )": "030", "SDN WARINGIN ( WILAYAH AMUNTAI I )": "030", "SEKRETARIAT": "003", "SEKRETARIAT DPRD": "001", "SMP 4 DANAU PANGGANG": "054", "SMP NEGERI 1 AMUNTAI": "054", "SMP NEGERI 1 AMUNTAI SELATAN": "054", "SMP NEGERI 1 AMUNTAI UTARA": "054", "SMP NEGERI 1 BABIRIK": "054", "SMP NEGERI 1 BANJANG": "054", "SMP NEGERI 1 DANAU PANGGANG": "054", "SMP NEGERI 1 SUNGAI PANDAN": "054", "SMP NEGERI 2 AMUNTAI": "054", "SMP NEGERI 2 AMUNTAI SELATAN": "054", "SMP NEGERI 2 AMUNTAI UTARA": "054", "SMP NEGERI 2 BABIRIK": "054", "SMP NEGERI 2 DANAU PANGGANG": "054", "SMP NEGERI 2 SUNGAI PANDAN": "054", "SMP NEGERI 3 AMUNTAI SELATAN": "054", "SMP NEGERI 3 AMUNTAI UTARA": "054", "SMP NEGERI 3 DANAU PANGGANG": "054", "SMP NEGERI 3 SUNGAI PANDAN": "054", "SMP NEGERI 4 AMUNTAI": "054", "SMP NEGERI 4 AMUNTAI SELATAN": "054", "SMP NEGERI 4 SUNGAI PANDAN": "054", "SMP NEGERI 5 AMUNTAI": "054", "SMP NEGERI 5 DANAU PANGGANG": "054", "SMP NEGERI 6 AMUNTAI": "054", "SMP NEGERI 6 DANAU PANGGANG": "054", "SMP NEGERI 7 AMUNTAI": "054", "SMP NEGERI 8 AMUNTAI": "054", "SMP NEGERI 9": "054", "TAMAN KANAK-KANAK KABUPATEN HSU": "029", "TAMAN KANAK-KANAK MURUNG SARI": "029", "TAMAN KANAK-KANAK PEMBINA": "029", "WAKIL KEPALA DAERAH": "002"};
+  function kdSatker(s) {
+    s = String(s || '').replace(/\s+/g, ' ').trim().toUpperCase();
+    if (KD_SATKER[s]) return KD_SATKER[s];
+    if (/^KELURAHAN/.test(s)) return '006'; if (/^PUSKESMAS/.test(s)) return '026'; if (/^SDN?\b/.test(s)) return '030';
+    if (/^SMP/.test(s)) return '054'; if (/^TAMAN KANAK|^TK\b/.test(s)) return '029'; if (/^BAGIAN/.test(s)) return '003';
+    return '';
+  }
+  /** Kelompokkan baris rekap server [ASN,SATKER,PEG,KOTOR,POTONGAN,BERSIH,IWP1,IWP8] per KDSKPD SIMGAJI. */
+  function grupKd(rows, asnList) {
+    var G = {}, tanpa = {};
+    rows.forEach(function (r) { if (asnList.indexOf(r[0]) < 0) return;
+      var kd = kdSatker(r[1]); if (!kd) { tanpa[String(r[1]).trim()] = true; kd = '???'; }
+      var g = G[kd] || (G[kd] = [0, 0, 0, 0, 0, 0]); for (var i = 0; i < 6; i++) g[i] += Number(r[i + 2]) || 0; });
+    return { G:G, tanpa:Object.keys(tanpa) };
+  }
+  function namaKd(k) { return KD_NAMA[k] || (k === '???' ? 'KODE SKPD BELUM DIKENAL' : k); }
+  var FMT_RIBU = '_-* #,##0_-;\\-* #,##0_-;_-* "-"??_-;_-@_-';
+  /** Rekap bersih (format rekapbersih1 SIMGAJI). */
+  function unduhRekap(G, bln, jnsTeks, namaFile) {
+    var data = [[null, 'DEPARTEMEN DALAM NEGERI REPUBLIK INDONESIA'], [null, 'PEMERINTAH KABUPATEN HULU SUNGAI UTARA'], [null, 'Daftar Rincian Jumlah Dan Realisasi Pembayaran Gaji PNS Daerah'],
+      [null, jnsTeks.toUpperCase()], [null, 'BULAN : ' + BULAN[bln] + ' ' + S.tahun], [null, 'KDSKPD', 'NMSKPD', 'PEG', 'KOTOR', 'POTONGAN', 'BERSIH']];
+    Object.keys(G).sort().forEach(function (k) { var g = G[k]; data.push([null, k, namaKd(k), g[0], Math.round(g[1]), Math.round(g[2]), Math.round(g[3])]); });
+    var ws = XLSX.utils.aoa_to_sheet(data);
+    for (var R = 6; R < data.length; R++) for (var C = 3; C <= 6; C++) { var a = ws[XLSX.utils.encode_cell({ r:R, c:C })]; if (a) a.z = FMT_RIBU; }
+    ws['!merges'] = [0, 1, 2, 3, 4].map(function (r) { return { s:{ r:r, c:1 }, e:{ r:r, c:6 } }; });
+    ws['!cols'] = [{ wch:3.3 }, { wch:13.3 }, { wch:50 }, { wch:6.7 }, { wch:18.4 }, { wch:16 }, { wch:18.4 }];
+    var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'rekapbersih1'); XLSX.writeFile(wb, namaFile, { bookSST:true });
+  }
+  /** Potongan IWP (format rekapiwp1 SIMGAJI): IWP 1% = kolom Potongan IWP, IWP 8% = kolom Tunjangan Jaminan Hari Tua. */
+  function unduhIwp(G, namaFile) {
+    var data = [[null, 'NO', 'NAMA SKPD/DINAS', 'PEGAWAI', 'POT IWP 1%', 'POT IWP 8%']], t = [0, 0, 0];
+    Object.keys(G).sort().forEach(function (k, i) { var g = G[k]; t[0] += g[0]; t[1] += g[4]; t[2] += g[5];
+      data.push([null, String(i + 1), namaKd(k), String(g[0]), Math.round(g[4]), Math.round(g[5])]); });
+    data.push([null, '', 'TOTAL', String(t[0]), Math.round(t[1]), Math.round(t[2])]);
+    var ws = XLSX.utils.aoa_to_sheet(data);
+    for (var R = 0; R < data.length; R++) for (var C = 3; C <= 5; C++) { var a = ws[XLSX.utils.encode_cell({ r:R, c:C })]; if (a) a.z = FMT_RIBU; }
+    ws['!cols'] = [{ wch:3.3 }, { wch:5 }, { wch:33.3 }, { wch:11.4 }, { wch:14 }, { wch:17.3 }];
+    var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'rekapiwp1_excel'); XLSX.writeFile(wb, namaFile, { bookSST:true });
+  }
+
   /* ---------- GAJI ---------- */
   function vGaji() {
     var h = '';
     if (isAdmin()) h += '<div class="kartu"><h2>Unggah gaji se-kabupaten (khusus BPKAD)</h2>' +
       '<div class="baris"><label>Bulan <select id="gBln">' + opsiBulan() + '</select></label><label>Jenis <select id="gJns">' + opsi(JENIS_GAJI) + '</select></label>' +
       '<label>File ekspor SIMGAJI (boleh beberapa: PNS, P3K, Pejabat) <input type="file" id="gFile" accept=".xlsx,.xls,.csv" multiple></label></div>' +
-      '<div class="info">File dibaca di komputer ini. Yang dikirim ke database hanya kolom yang perlu (NIP, nama, satker, golongan, status keluarga, bruto, PPh gaji, dasar pensiun & THR). NIK, NPWP, rekening, alamat <b>tidak</b> dikirim. Mengunggah ulang bulan & jenis yang sama akan <b>mengganti</b> data PNS/P3K/Pejabat yang ada di file.</div>' +
+      '<div class="info">File dibaca di komputer ini. Yang dikirim ke database hanya kolom yang perlu (NIP, nama, satker, golongan, status keluarga, bruto, PPh gaji, dasar pensiun & THR). Salinan utuh file SIMGAJI (termasuk NIK, NPWP, rekening) disimpan terpisah agar tiap SKPD bisa mengunduh file SIMGAJI miliknya sendiri untuk SIPD; SKPD hanya bisa mengunduh pegawai SKPD-nya. Mengunggah ulang bulan & jenis yang sama akan <b>mengganti</b> data PNS/P3K/Pejabat yang ada di file.</div>' +
       '<div id="gHasil"></div></div>';
     h += '<div class="kartu"><h2>Unduh data gaji ' + (isAdmin() ? '(semua / per SKPD)' : 'SKPD ' + esc(S.user.NAMA_SKPD)) + '</h2><div class="baris">' +
       '<label>Bulan <select id="gdBln">' + opsiBulan() + '</select></label><label>Jenis <select id="gdJns">' + opsi(JENIS_GAJI) + '</select></label>' +
       (isAdmin() ? '<label>SKPD <select id="gdSkpd"><option value="">Semua SKPD</option></select></label>' : '') +
-      '<button id="gdBtn">Unduh Excel</button></div></div>';
+      '<button id="gdBtn" class="ke2">Unduh ringkasan</button><button id="gsBtn">Unduh file SIMGAJI (untuk SIPD)</button></div><div id="gsHasil"></div></div>';
+    h += '<div class="kartu"><h2>Rekap bersih & potongan IWP (semua SKPD)</h2><div class="baris">' +
+      '<label>Bulan <select id="grBln">' + opsiBulan() + '</select></label><label>Jenis <select id="grJns">' + opsi(JENIS_GAJI) + '</select></label></div>' +
+      '<div class="baris">' + ['PNS', 'P3K', 'PEJABAT'].map(function (a) { return '<button class="ke2 grB" data-a="' + a + '">Rekap bersih ' + (a === 'PEJABAT' ? 'Pejabat Negara' : a) + '</button>'; }).join('') + '</div>' +
+      '<div class="baris">' + ['PNS', 'P3K', 'PEJABAT'].map(function (a) { return '<button class="ke2 grB" data-a="' + a + '" data-iwp="1">Potongan IWP ' + (a === 'PEJABAT' ? 'Pejabat Negara' : a) + '</button>'; }).join('') + '</div>' +
+      '<div class="info">Rekap seluruh SKPD versi SIMGAJI (KDSKPD), sama dengan rekap SIMGAJI: rekap bersih (pegawai, kotor, potongan, bersih) dan potongan IWP (1% dan 8%). Seperti di SIMGAJI, rekap PNS sudah termasuk Pejabat Negara (Bupati/Wabup).</div><div id="grPesan"></div></div>';
     $('isi').innerHTML = h;
     if (isAdmin()) {
       api('daftarSkpd').then(function (j) { $('gdSkpd').innerHTML = '<option value="">Semua SKPD</option>' + opsi(j.skpd); });
       $('gFile').onchange = function () {
         var files = Array.prototype.slice.call(this.files); if (!files.length) return;
         jalan('Membaca file…', Promise.all(files.map(bacaFile))).then(function (wbs) {
-          var rows = [], rusak = 0;
-          wbs.forEach(function (wb) { var x = parseGaji(wb); rows = rows.concat(x.rows); rusak += x.nipAngka; });
+          var rows = [], rusak = 0, mentah = { kolom:null, rows:[] }, isiBank = 0;
+          wbs.forEach(function (wb) { var x = parseGaji(wb); rows = rows.concat(x.rows); rusak += x.nipAngka;
+            var m = mentahGaji(wb); if (!mentah.kolom) mentah.kolom = m.kolom; mentah.rows = mentah.rows.concat(m.rows); isiBank += m.isiBank; });
           var cnt = {}, br = 0, pp = 0; rows.forEach(function (r) { cnt[r[11]] = (cnt[r[11]] || 0) + 1; br += r[7]; pp += r[8]; });
           var el = $('gHasil');
           el.innerHTML = '<div class="ringkas"><div>Pegawai<b>' + rp(rows.length) + '</b></div>' + Object.keys(cnt).map(function (k) { return '<div>' + k + '<b>' + rp(cnt[k]) + '</b></div>'; }).join('') +
             '<div>Total bruto (tanpa tunj. PPh)<b>' + rp(br) + '</b></div><div>Total PPh gaji<b>' + rp(pp) + '</b></div></div>' +
+            (isiBank ? '<div class="info">' + rp(isiBank) + ' pegawai dengan Kode/Nama Bank kosong diisi ' + BANK_KODE + ' / ' + BANK_NAMA + ' (untuk file SIMGAJI yang diunduh SKPD).</div>' : '') +
             (rusak ? '<div class="galat">' + rusak + ' NIP terbaca sebagai angka (digit bisa rusak). Simpan ulang file dengan kolom NIP berformat teks.</div>' : '') +
             '<button id="gKirim">Simpan ke database: ' + BULAN[$('gBln').value] + ' ' + S.tahun + ' – ' + $('gJns').selectedOptions[0].text + '</button>';
           $('gKirim').onclick = function () {
-            jalan('Menyimpan ' + rows.length + ' pegawai…', api('uploadGaji', { tahun:S.tahun, bulan:Number($('gBln').value), jenis:$('gJns').value, rows:rows })).then(function (j) {
+            jalan('Menyimpan ' + rows.length + ' pegawai…', api('uploadGaji', { tahun:S.tahun, bulan:Number($('gBln').value), jenis:$('gJns').value, rows:rows, mentah:mentah })).then(function (j) {
               pesan(el, j.satkerTanpaPeta.length ? 'peringatan' : 'info', 'Tersimpan (' + rp(j.jumlah) + ' baris di ' + j.kode + ').' + (j.satkerTanpaPeta.length ? '<br><b>Satker belum punya SKPD</b> (tambahkan di sheet MAP_SATKER lalu unggah ulang): ' + j.satkerTanpaPeta.map(esc).join('; ') : ''));
             });
           };
         });
       };
     }
+    Array.prototype.forEach.call(document.querySelectorAll('.grB'), function (b) { b.onclick = function () {
+      var a = b.getAttribute('data-a'), iwp = b.getAttribute('data-iwp') === '1', bln = Number($('grBln').value), jns = $('grJns').value, jnsTeks = $('grJns').selectedOptions[0].text;
+      jalan('Menyusun rekap…', api('getRekapGaji', { tahun:S.tahun, bulan:bln, jenis:jns })).then(function (j) {
+        var x = grupKd(j.rows, a === 'PNS' ? ['PNS', 'PEJABAT'] : [a]);
+        if (!Object.keys(x.G).length) return pesan($('grPesan'), 'peringatan', 'Belum ada data ' + a + ' untuk bulan & jenis ini (BPKAD perlu mengunggah gaji dulu).');
+        var nama = (iwp ? 'POTONGAN_IWP_' : 'REKAP_BERSIH_') + (a === 'PEJABAT' ? 'PEJABAT_NEGARA' : a) + '_' + jnsTeks.toUpperCase().replace(/[^A-Z0-9]+/g, '_') + '_' + BULAN[bln].toUpperCase() + '_' + S.tahun + '.xlsx';
+        if (iwp) unduhIwp(x.G, nama); else unduhRekap(x.G, bln, jnsTeks, nama);
+        pesan($('grPesan'), x.tanpa.length ? 'peringatan' : 'info', 'Terunduh: ' + esc(nama) + (x.tanpa.length ? '<br>Satker berikut belum punya kode SKPD SIMGAJI (tertulis ??? di rekap), kabari BPKAD: ' + x.tanpa.map(esc).join('; ') : ''));
+      });
+    }; });
+    $('gsBtn').onclick = function () {
+      var bln = Number($('gdBln').value), jns = $('gdJns').value, skpd = isAdmin() ? $('gdSkpd').value : '';
+      jalan('Mengambil file SIMGAJI…', api('getSimgaji', { tahun:S.tahun, bulan:bln, jenis:jns, skpd:skpd || undefined })).then(function (j) {
+        var el = $('gsHasil');
+        if (!j.rows.length) return pesan(el, 'peringatan', 'Belum ada file SIMGAJI untuk bulan & jenis ini (BPKAD perlu mengunggah gaji dulu).');
+        var kelompok = {}; // per jenis ASN (file SIMGAJI asal: PNS / P3K / PEJABAT) lalu per satker
+        j.rows.forEach(function (r) { var a = r[3] || 'PNS', sat = r[1] || '-'; (kelompok[a] = kelompok[a] || {}); (kelompok[a][sat] = kelompok[a][sat] || []).push(r[4]); });
+        var dasar = 'SIMGAJI_' + S.tahun + '_' + ('0' + bln).slice(-2) + '_' + jns + '_';
+        function unduh(a, sat) {
+          var data = [j.kolom]; var daftar = sat ? kelompok[a][sat] : [].concat.apply([], Object.keys(kelompok[a]).map(function (k) { return kelompok[a][k]; }));
+          daftar.forEach(function (d) { data.push(JSON.parse(d)); });
+          var lembar = XLSX.utils.aoa_to_sheet(data);
+          lembar['!ref'] = XLSX.utils.encode_range({ s:{ r:0, c:0 }, e:{ r:data.length - 1, c:j.kolom.length - 1 } }); // lebar kolom sama dengan file asli
+          lembar['!cols'] = j.kolom.map(function (k, c) { // lebar kolom menyesuaikan isi (seperti dirapikan di Excel)
+            var m = 4; data.forEach(function (r) { var v = r[c]; if (v !== null && v !== undefined) m = Math.max(m, String(v).replace(/\s+$/, '').length); });
+            return { wch:Math.min(m + 2, 60) };
+          });
+          var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, lembar, 'Sheet1');
+          XLSX.writeFile(wb, dasar + a + '_' + String(sat || skpd || (isAdmin() ? 'SEMUA' : S.user.NAMA_SKPD)).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') + '.xlsx', { bookSST:true }); // teks kosong tetap teks seperti file SIMGAJI
+        }
+        var h = '<div class="info">Satu file per jenis (Gaji PNS, Gaji P3K) berisi seluruh pegawai SKPD, kolom sama persis dengan ekspor SIMGAJI, siap diunggah ke SIPD.</div><table class="tbl"><tr><th>File</th><th>Satker</th><th>Pegawai</th><th></th></tr>';
+        Object.keys(kelompok).sort().forEach(function (a) {
+          var sats = Object.keys(kelompok[a]).sort(), tot = 0; sats.forEach(function (x) { tot += kelompok[a][x].length; });
+          h += '<tr><td><b>Gaji ' + esc(a === 'PEJABAT' ? 'Pejabat Negara' : a) + '</b></td><td>' + (sats.length > 1 ? sats.length + ' satker' : esc(sats[0])) + '</td><td>' + rp(tot) + '</td><td><button class="gsU" data-a="' + esc(a) + '" data-s="">Unduh</button></td></tr>';
+        });
+        el.innerHTML = h + '</table>';
+        Array.prototype.forEach.call(el.querySelectorAll('.gsU'), function (b) { b.onclick = function () { unduh(b.getAttribute('data-a'), b.getAttribute('data-s')); }; });
+      });
+    };
     $('gdBtn').onclick = function () {
       var bln = Number($('gdBln').value), jns = $('gdJns').value, skpd = isAdmin() ? $('gdSkpd').value : '';
       jalan('Mengambil data gaji…', api('getGaji', { tahun:S.tahun, bulan:bln, jenis:jns, milikSaja:true, skpd:skpd || undefined })).then(function (j) {
@@ -382,6 +503,7 @@
       '<div class="baris"><label>Bulan <select id="tBln">' + opsiBulan() + '</select></label><label>Jenis <select id="tJns">' + opsi(JENIS_TPP) + '</select></label>' +
       '<label>Cara hitung PPh <select id="tMode"><option value="TER">TER – digabung gaji (+ rampung Desember)</option><option value="GOL">Cara lama – tarif golongan 0% / 5% / 15% (final)</option><option value="FILE">Cara lama – pakai PPh dari file (sudah dibayar)</option></select></label>' +
       (isAdmin() ? '<label>SKPD <select id="tSkpd"><option value="__FILE__">Sesuai kolom SKPD di file (banyak SKPD)</option></select></label>' : '') +
+      '<label>BPJS (1% pegawai) <select id="tBpjs"><option value="OTO">Hitung otomatis: 1% × nilai TPP, batas upah Rp12 jt bersama gaji</option><option value="FILE">Pakai angka BPJS di file</option></select></label>' +
       '<label>Masa Desember / bulan berhenti <select id="tAkhir"><option value="RAMPUNG">Rampung (hitung setahun)</option><option value="BULANAN">Bulanan (TER biasa)</option></select></label>' +
       '<label>File TPP <input type="file" id="tFile" accept=".xlsx,.xls,.csv"></label><button class="ke2" id="tTemplate">Unduh template TPP</button></div>' +
       '<div class="info">Isi cukup <b>NIP, Nama, Nilai TPP (sebelum pajak), BPJS</b>. Format lama (BRUTO, BPJS, PPH 21, DIBAYARKAN) juga bisa: nilai TPP = BRUTO − PPH 21. ' +
@@ -394,7 +516,7 @@
     };
     $('tFile').onchange = function () {
       var f = this.files[0]; if (!f) return;
-      var bln = Number($('tBln').value), jns = $('tJns').value, mode = $('tMode').value, akhir = $('tAkhir').value;
+      var bln = Number($('tBln').value), jns = $('tJns').value, mode = $('tMode').value, akhir = $('tAkhir').value, caraBpjs = $('tBpjs').value;
       var skpdPilih = isAdmin() ? $('tSkpd').value : S.user.NAMA_SKPD;
       var dataFile;
       jalan('Membaca file TPP…', bacaFile(f)).then(function (wb) {
@@ -403,13 +525,13 @@
         if (mode === 'FILE' && !dataFile.adaPph) throw new Error('Cara "pakai PPh dari file" butuh kolom PPH 21 di file.');
         return jalan('Mengambil data gaji & status pegawai…', api('getTahunan', { tahun:S.tahun, nips:dataFile.rows.map(function (r) { return r.nip; }) }));
       }).then(function (t) {
-        S.hasilTpp = hitungTpp(dataFile, t, bln, jns, mode, skpdPilih, akhir);
+        S.hasilTpp = hitungTpp(dataFile, t, bln, jns, mode, skpdPilih, akhir, caraBpjs);
         tampilHasilTpp(bln, jns);
       }).catch(function (e) { pesan($('tHasil'), 'galat', esc(e.message)); });
     };
   }
 
-  function hitungTpp(dataFile, t, bln, jns, mode, skpdPilih, akhir) {
+  function hitungTpp(dataFile, t, bln, jns, mode, skpdPilih, akhir, caraBpjs) {
     var P = susunPegawai(t), hitungNip = {};
     dataFile.rows.forEach(function (r) { hitungNip[r.nip] = (hitungNip[r.nip] || 0) + 1; });
     function kunciNama(s) { return String(s || '').toUpperCase().replace(/,.*$/, '').replace(/\b(H|HJ|DR|DRS|IR|S|M|A|ST|SE|SH|SPD|SKM|SKEP|AMD|AM|SKOM|SIP|SSOS|MM|MPD|MSI|MH|NS)\b\.?/g, '').replace(/[^A-Z]/g, ''); }
@@ -419,6 +541,14 @@
       var skpd = skpdPilih === '__FILE__' ? r.skpd : skpdPilih;
       var o = { nip:r.nip, nama:r.nama || p.nama, skpd:skpd, asn:p.asn, gol:p.gol || '', nilai:r.nilai, bpjs:r.bpjs, status:p.status, kategori:H.KATEGORI[p.status] || 'A',
         brutoGaji:b.brutoGaji || 0, pphGaji:b.pphGaji || 0, catatan:[] };
+      if (caraBpjs === 'OTO') {
+        // BPJS Kesehatan 1% pegawai: dasar upah = gaji pokok + tunj. keluarga/jabatan/fungsional + TPP, paling tinggi Rp12 jt
+        var dasarGaji = b.dasarThr || 0, sisaBatas = Math.max(0, 12000000 - dasarGaji);
+        o.bpjs = Math.round(Math.min(r.nilai, sisaBatas) * 0.01); o.bpjsFile = r.bpjs;
+        if (!b.adaInduk) o.catatan.push('BPJS dihitung tanpa data gaji (batas Rp12 jt belum pasti)');
+        else if (r.nilai > sisaBatas) o.catatan.push('BPJS kena batas Rp12 jt (dasar gaji ' + rp(dasarGaji) + ')');
+        if (r.bpjs && Math.abs(r.bpjs - o.bpjs) > 1) o.catatan.push('BPJS di file ' + rp(r.bpjs) + ', hitungan ' + rp(o.bpjs));
+      }
       if (!P[r.nip]) o.catatan.push('NIP TIDAK DITEMUKAN di data gaji tahun ini (cek salah ketik)');
       else if (!b.adaInduk) o.catatan.push('Gaji bulan ini tidak ditemukan');
       if (hitungNip[r.nip] > 1) o.catatan.push('NIP GANDA di file (' + hitungNip[r.nip] + ' baris)');
