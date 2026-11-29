@@ -145,7 +145,18 @@
     };
   }
 
+  /** Tarif cara lama (PPh final atas TPP sesuai golongan): PNS gol I-II 0%, III 5%, IV 15%.
+      P3K: gol I-VIII 0%, IX-XII 5%, XIII-XVII 15% (setara golongan PNS; sesuaikan bila ketentuan daerah berbeda). */
+  function tarifGolongan(gol, asn) {
+    gol = String(gol || '').trim().toUpperCase();
+    if (asn === 'P3K') { var n = parseInt(gol, 10); if (!isFinite(n)) return null; return n <= 8 ? 0 : (n <= 12 ? 0.05 : 0.15); }
+    var d = gol.charAt(0);
+    if (d === '1' || d === '2') return 0; if (d === '3') return 0.05; if (d === '4') return 0.15;
+    if (/^IV/.test(gol)) return 0.15; if (/^III/.test(gol)) return 0.05; if (/^I/.test(gol)) return 0;
+    return null;
+  }
+
   var api = { TER:TER, KATEGORI:KATEGORI, PTKP:PTKP, tarifTER:tarifTER, pphTER:pphTER, pasal17:pasal17,
-    asnDariNip:asnDariNip, wanita:wanita, statusOtomatis:statusOtomatis, hitungTppBulan:hitungTppBulan, hitungRampung:hitungRampung };
+    asnDariNip:asnDariNip, wanita:wanita, statusOtomatis:statusOtomatis, tarifGolongan:tarifGolongan, hitungTppBulan:hitungTppBulan, hitungRampung:hitungRampung };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Hitung = api;
 })(this);

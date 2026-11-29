@@ -66,7 +66,15 @@ Aplikasi terdiri dari:
 
 **NIP harus berformat teks (18 angka).** Kalau di Excel NIP tersimpan sebagai angka, digit terakhirnya bisa rusak. Aplikasi akan memberi peringatan kalau ini terjadi.
 
-## E. Cara hitung yang dipakai
+## E. Pilihan cara hitung PPh TPP (menu Hitung TPP)
+
+| Pilihan | Kapan dipakai |
+|---|---|
+| **TER – digabung gaji** | Cara baru (rencana mulai 2027). Di bawahnya ada pilihan **Masa Desember: Rampung** (hitung setahun) atau **Bulanan** (TER biasa, tanpa rampung). |
+| **Cara lama – tarif golongan 0% / 5% / 15%** | PPh final dihitung aplikasi dari golongan di data gaji bulan itu (PNS: I–II 0%, III 5%, IV 15%; P3K: I–VIII 0%, IX–XII 5%, XIII–XVII 15%). Tidak ikut rampung. |
+| **Cara lama – pakai PPh dari file** | PPh sudah dihitung/dibayar di luar aplikasi; angka di kolom PPH 21 file dipakai apa adanya. Tidak ikut rampung. |
+
+## E2. Cara hitung yang dipakai
 
 - **Bulan biasa (Jan–Nov):** PPh total = (bruto gaji + seluruh TPP bulan itu) × tarif TER (PP 58/2023, kategori A/B/C sesuai PTKP). **PPh TPP = PPh total − PPh gaji** yang sudah dipotong di daftar gaji.
 - **Masa pajak terakhir** (Desember, atau bulan pensiun / meninggal / pindah luar): PPh setahun = (bruto setahun − biaya jabatan 5% maks Rp500 rb/bulan − iuran pensiun 4,75% (PNS) − PTKP) × tarif Pasal 17, lalu dikurangi semua PPh gaji + TPP yang sudah dipotong. Tunjangan PPh ikut dihitung (gross-up). Hasil minus = **lebih potong**, dikembalikan ke pegawai.
@@ -88,7 +96,7 @@ Uji dengan data gaji November 2026:
 ## G. Merawat aplikasi
 
 - **Satker baru** di file gaji (misalnya sekolah baru): tambahkan barisnya di lembar **MAP_SATKER** (kolom SATKER dan SKPD), lalu unggah ulang gaji bulan itu. Setelah unggah gaji, aplikasi memberi tahu satker mana yang belum terpetakan.
-- **Kalau `Code.gs` diubah:** di Apps Script pilih **Terapkan → Kelola deployment → ikon pensil → Versi: Versi baru → Terapkan**. URL-nya tetap sama.
+- **Kalau `Code.gs` diubah (mis. versi 1.1):** tempel ulang seluruh isinya di Apps Script (jangan lupa isi lagi `SPREADSHEET_ID` bila sebelumnya diisi), lalu di Apps Script pilih **Terapkan → Kelola deployment → ikon pensil → Versi: Versi baru → Terapkan**. URL-nya tetap sama.
 - **Kalau `app.js`, `hitung.js`, atau `index.html` diubah:** unggah ulang ke GitHub. Halaman ikut berubah dalam 1–2 menit.
 - **Cadangan:** di spreadsheet, rutin klik **File → Buat salinan** (misalnya setiap akhir bulan).
 - **Tabel TER** ada di `hitung.js`. Kalau tarif berubah, cukup ubah di file itu.
