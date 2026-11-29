@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="favicon.png">
+<title>SIPATUH – Sistem Informasi Pajak ASN Terintegrasi, Unggul, dan Handal</title>
+<style>
+  :root {
+    --navy:#1d4d41; --navy2:#2e6e5e; --navy3:#245a4c; --emas:#e5d100; --emas2:#f3e66a;
+    --latar:#eef3f1; --garis:#d3e0db; --teks:#1a2a25; --redup:#56695f;
+    --merah:#b42318; --hijau:#127a3e; --kuning:#fff7e0;
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; font-family:"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color:var(--teks); background:var(--latar); font-size:14px; line-height:1.45; }
+  /* ---- lambang ---- */
+  .lambang { width:46px; height:46px; border-radius:50%; background:#fff; border:3px solid var(--emas); display:flex; align-items:center; justify-content:center; flex:none; overflow:hidden; }
+  .lambang span { color:var(--navy); font-weight:800; font-size:13px; letter-spacing:.5px; }
+  .lambang img { width:100%; height:100%; object-fit:contain; }
+  .lambang.gambar { background:transparent; border:0; border-radius:0; width:40px; height:52px; overflow:visible; }
+  .lambang.gambar img { filter:drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
+  #lambangLogin.gambar { width:64px !important; height:84px !important; }
+  /* ---- kepala ---- */
+  header { background:linear-gradient(90deg, var(--navy) 0%, var(--navy2) 100%); color:#fff; padding:10px 20px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; border-bottom:4px solid var(--emas); }
+  .judul { flex:1; min-width:220px; line-height:1.2; }
+  .judul .app { font-size:20px; font-weight:800; letter-spacing:2px; }
+  .judul .sub { font-size:12px; opacity:.85; }
+  .judul .ins { font-size:11px; color:var(--emas2); letter-spacing:.5px; text-transform:uppercase; }
+  .akun { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .akun .pengguna { font-size:12px; text-align:right; line-height:1.3; }
+  .akun .pengguna b { display:block; font-size:13px; }
+  header label { color:#dcebe5; flex-direction:row; align-items:center; gap:6px; }
+  header select { min-width:90px; padding:6px 8px; }
+  header button { background:transparent; color:#fff; border:1px solid rgba(255,255,255,.55); padding:7px 12px; }
+  header button:hover { background:rgba(255,255,255,.12); }
+  /* ---- menu ---- */
+  nav { background:#fff; border-bottom:1px solid var(--garis); display:flex; overflow-x:auto; padding:0 12px; box-shadow:0 1px 3px rgba(29,77,65,.08); }
+  nav button { border:0; border-bottom:3px solid transparent; border-radius:0; background:none; padding:13px 16px; color:var(--redup); white-space:nowrap; font-weight:600; font-size:13px; letter-spacing:.2px; }
+  nav button:hover { color:var(--navy); background:#f3f8f6; }
+  nav button.aktif { border-bottom-color:var(--emas); color:var(--navy); }
+  main { max-width:1240px; margin:0 auto; padding:20px 16px 8px; }
+  /* ---- kartu ---- */
+  .kartu { background:#fff; border:1px solid var(--garis); border-radius:6px; padding:0 18px 18px; margin-bottom:18px; box-shadow:0 1px 2px rgba(16,40,70,.05); }
+  .kartu h2 { margin:0 -18px 16px; padding:12px 18px; font-size:15px; color:var(--navy); background:#f4f8f6; border-bottom:1px solid var(--garis); border-left:4px solid var(--emas); border-radius:6px 6px 0 0; text-transform:uppercase; letter-spacing:.4px; }
+  .kartu h3 { font-size:13px; color:var(--navy); text-transform:uppercase; letter-spacing:.3px; margin:18px 0 8px; padding-bottom:6px; border-bottom:1px solid var(--garis); }
+  .baris { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; margin-bottom:12px; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--redup); font-weight:600; }
+  input, select { padding:8px 10px; border:1px solid #bfd1ca; border-radius:4px; font-size:14px; min-width:120px; background:#fff; color:var(--teks); font-family:inherit; }
+  input:focus, select:focus { outline:2px solid rgba(46,110,94,.25); border-color:var(--navy2); }
+  input[type=file] { padding:6px; background:#f8fbfa; }
+  button { padding:8px 16px; border-radius:4px; border:1px solid var(--navy2); background:var(--navy2); color:#fff; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; }
+  button:hover { background:var(--navy); }
+  button.ke2 { background:#fff; color:var(--navy2); }
+  button.ke2:hover { background:#eaf3ef; }
+  button:disabled { opacity:.5; cursor:wait; }
+  /* ---- pesan ---- */
+  .info, .peringatan, .galat { padding:10px 14px; border-radius:4px; margin:10px 0; font-size:13px; border:1px solid; }
+  .info { background:#eef6f3; border-color:#c4ded6; border-left:4px solid var(--navy2); }
+  .peringatan { background:var(--kuning); border-color:#f0dc9a; border-left:4px solid var(--emas); }
+  .galat { background:#fdeeec; border-color:#f3c2bc; border-left:4px solid var(--merah); }
+  /* ---- angka ringkas ---- */
+  .ringkas { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:12px; margin:12px 0; }
+  .ringkas div { background:#fff; border:1px solid var(--garis); border-top:3px solid var(--navy2); border-radius:4px; padding:10px 12px; font-size:11px; color:var(--redup); text-transform:uppercase; letter-spacing:.3px; font-weight:600; }
+  .ringkas div:first-child { border-top-color:var(--emas); }
+  .ringkas b { display:block; font-size:18px; margin-top:4px; color:var(--navy); text-transform:none; letter-spacing:0; font-variant-numeric:tabular-nums; }
+  .ringkas small { text-transform:none; font-weight:400; }
+  /* ---- tabel ---- */
+  .tabel { overflow:auto; max-height:560px; border:1px solid var(--garis); border-radius:4px; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  th, td { padding:7px 9px; border-bottom:1px solid #e3ece8; text-align:left; white-space:nowrap; }
+  th { background:var(--navy); color:#fff; position:sticky; top:0; font-weight:600; font-size:11.5px; text-transform:uppercase; letter-spacing:.3px; z-index:1; }
+  tbody tr:nth-child(even) td { background:#f6faf8; }
+  tbody tr:hover td { background:#e6f1ec; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  tr.merah td, tr.merah:nth-child(even) td { background:#fdeeec; }
+  .hal { display:flex; gap:8px; align-items:center; padding:8px 0; flex-wrap:wrap; color:var(--redup); font-size:12px; }
+  .hal input { min-width:260px; }
+  .hal button { padding:5px 11px; }
+  .grid12 td, .grid12 th { text-align:center; }
+  .ok { color:var(--hijau); font-weight:700; }
+  .tidak { color:#a9b8b2; }
+  .sembunyi { display:none !important; }
+  .muat { position:fixed; inset:0; background:rgba(15,40,34,.55); display:flex; align-items:center; justify-content:center; z-index:9; }
+  .muat div { background:#fff; color:var(--navy); padding:16px 24px; border-radius:6px; font-weight:600; border-top:4px solid var(--emas); box-shadow:0 8px 30px rgba(0,0,0,.25); }
+  /* ---- halaman login ---- */
+  .masuk { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; background:linear-gradient(135deg, #163d33 0%, var(--navy) 50%, var(--navy2) 100%); }
+  .masuk-kotak { display:flex; width:100%; max-width:860px; background:#fff; border-radius:8px; overflow:hidden; box-shadow:0 20px 50px rgba(0,0,0,.3); }
+  .masuk-kiri { flex:1.1; background:var(--navy); color:#fff; padding:36px 32px; border-right:5px solid var(--emas); display:flex; flex-direction:column; gap:14px; }
+  .masuk-kiri .app { font-size:34px; font-weight:800; letter-spacing:4px; margin-top:6px; }
+  .masuk-kiri .sub { font-size:14px; color:#d9e9e3; }
+  .masuk-kiri ul { margin:8px 0 0; padding-left:18px; color:#c9ded6; font-size:13px; line-height:1.8; }
+  .masuk-kiri .ins { margin-top:auto; font-size:11px; color:var(--emas2); text-transform:uppercase; letter-spacing:.6px; }
+  .masuk-kanan { flex:1; padding:36px 32px; }
+  .masuk-kanan h2 { margin:0 0 4px; color:var(--navy); font-size:20px; }
+  .masuk-kanan p { margin:0 0 20px; color:var(--redup); font-size:13px; }
+  .masuk-kanan label { margin-bottom:14px; }
+  .masuk-kanan button[type=submit] { width:100%; padding:11px; font-size:14px; margin-top:4px; }
+  footer { text-align:center; color:var(--redup); font-size:11px; padding:14px 10px 20px; }
+  @media (max-width:720px) {
+    .masuk-kotak { flex-direction:column; } .masuk-kiri { border-right:0; border-bottom:5px solid var(--emas); padding:24px; } .masuk-kiri ul { display:none; } .masuk-kanan { padding:24px; }
+    .judul .sub { display:none; } .baris label { width:100%; } .baris input, .baris select { width:100%; min-width:0; } .hal input { min-width:0; width:100%; } .akun .pengguna { text-align:left; } header { padding:10px 12px; }
+  }
+</style>
+</head>
+<body>
+<div id="muat" class="muat sembunyi"><div id="muatTeks">Memproses…</div></div>
+
+<!-- LOGIN -->
+<section id="vLogin" class="sembunyi">
+  <div class="masuk"><div class="masuk-kotak">
+    <div class="masuk-kiri">
+      <div class="lambang" id="lambangLogin" style="width:64px;height:64px"><span>HSU</span></div>
+      <div class="app">SIPATUH</div>
+      <div class="sub">Sistem Informasi Pajak ASN Terintegrasi, Unggul, dan Handal</div>
+      <ul><li>PPh 21 TER atas TPP, digabung dengan gaji</li><li>Estimasi &amp; rampung Desember per pegawai</li><li>Rekap per SKPD untuk pelaporan</li></ul>
+      <div class="ins" id="namaInstansi"></div>
+    </div>
+    <div class="masuk-kanan">
+      <h2>Masuk</h2>
+      <p>Gunakan username dan PIN yang diberikan BPKAD.</p>
+      <form id="fLogin">
+        <label>Username <input id="lUser" autocomplete="username" required></label>
+        <label>PIN <input id="lPin" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Masuk</button>
+      </form>
+      <div id="lPesan"></div>
+    </div>
+  </div></div>
+  <footer>© <span class="thn"></span> BPKAD Kabupaten Hulu Sungai Utara · SIPATUH</footer>
+</section>
+
+<!-- GANTI PIN -->
+<section id="vGanti" class="sembunyi">
+  <div class="masuk"><div class="masuk-kotak" style="max-width:460px">
+    <div class="masuk-kanan">
+      <h2>Ganti PIN</h2>
+      <p>Login pertama atau PIN di-reset: PIN wajib diganti. Minimal 6 karakter dan tidak mudah ditebak.</p>
+      <form id="fGanti">
+        <label>PIN lama <input id="gLama" type="password" required></label>
+        <label>PIN baru <input id="gBaru" type="password" minlength="6" required></label>
+        <label>Ulangi PIN baru <input id="gUlang" type="password" minlength="6" required></label>
+        <button type="submit">Simpan PIN baru</button>
+      </form>
+      <div id="gPesan"></div>
+    </div>
+  </div></div>
+</section>
+
+<!-- UTAMA -->
+<section id="vUtama" class="sembunyi">
+  <header>
+    <div class="lambang" id="lambangAtas"><span>HSU</span></div>
+    <div class="judul"><div class="app">SIPATUH</div><div class="sub">Sistem Informasi Pajak ASN Terintegrasi, Unggul, dan Handal</div><div class="ins" id="namaInstansi2"></div></div>
+    <div class="akun">
+      <div class="pengguna"><b id="hUser"></b><span id="hPeran"></span></div>
+      <label>Tahun <select id="tahun"></select></label>
+      <button id="bGantiPin">Ganti PIN</button>
+      <button id="bKeluar">Keluar</button>
+    </div>
+  </header>
+  <nav id="tab"></nav>
+  <main id="isi"></main>
+  <footer>© <span class="thn"></span> BPKAD Kabupaten Hulu Sungai Utara · SIPATUH · Hitungan PPh mengacu PP 58/2023 dan PMK 168/2023</footer>
+</section>
+
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="config.js"></script>
+<script src="hitung.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
