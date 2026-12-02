@@ -368,7 +368,7 @@
     else h += kel;
     // data tersimpan
     var p = D.periode, sel = function (jd, b, js) { var x = p.filter(function (z) { return z.JENIS_DATA === jd && Number(z.BULAN) === b && z.JENIS === js; })[0]; return x ? '<span class="ok">' + rp(x.JUMLAH_BARIS) + '</span>' : '<span class="tidak">–</span>'; };
-    var baris = [['GAJI','INDUK','Gaji induk'],['GAJI','G13','Gaji ke-13'],['GAJI','THR','THR'],['TPP','TPP','TPP (semua SKPD)'],['TPP','TPP13','TPP ke-13'],['TPP','THRTPP','THR TPP']];
+    var baris = [['GAJI','INDUK','Gaji induk'],['GAJI','G13','Gaji ke-13'],['GAJI','THR','THR'],['GAJI','TERUSAN','Gaji terusan'],['GAJI','SUSULAN','Gaji susulan'],['GAJI','RAPEL','Rapel / kekurangan gaji'],['TPP','TPP','TPP (semua SKPD)'],['TPP','TPP13','TPP ke-13'],['TPP','THRTPP','THR TPP'],['TPP','RAPELTPP','Rapel TPP']];
     var g = '<div class="tabel"><table class="grid12"><thead><tr><th style="text-align:left">Data</th>'; for (var c = 1; c <= 12; c++) g += '<th>' + BULAN[c].slice(0, 3) + '</th>';
     g += '</tr></thead><tbody>' + baris.map(function (x) { var tr = '<tr><td style="text-align:left">' + x[2] + '</td>'; for (var c = 1; c <= 12; c++) tr += '<td>' + sel(x[0], c, x[1]) + '</td>'; return tr + '</tr>'; }).join('') + '</tbody></table></div>';
     h += '<div class="panel"><div class="panel-k"><div><h3>Data tersimpan per bulan</h3><p>Angka = jumlah baris pegawai yang tersimpan</p></div></div><div class="panel-isi">' + g + '</div></div>';
@@ -976,7 +976,7 @@
       '<div class="baris"><label>Bulan <select id="mBln">' + opsiBulan() + '</select></label><label>Jenis <select id="mJns">' + opsi(JENIS_TPP) + '</select></label>' +
       '<label>Cara hitung PPh <select id="mMode"><option value="FILE">Cara lama – pakai PPh dari file SKPD</option><option value="GOL">Cara lama – tarif golongan (final)</option><option value="TER">TER – digabung gaji</option></select></label>' +
       '<label>BPJS <select id="mBpjs"><option value="FILE">Pakai angka BPJS di file SKPD</option><option value="OTO">Hitung otomatis 1%</option></select></label>' +
-      '<label>File TPP dari SKPD (boleh semua sekaligus) <input type="file" id="mFile" accept=".xlsx,.xls" multiple></label></div>' +
+      '<label>File TPP dari SKPD (Excel atau .zip, boleh semua sekaligus) <input type="file" id="mFile" accept=".xlsx,.xls,.zip" multiple></label></div>' +
       '<div class="info">Untuk file TPP yang dikirim SKPD (format MASTER: NIP, NAMA, BRUTO, BPJS, PPH 21, DIBAYARKAN). SKPD ditebak dari nama file dan bisa diganti. ' +
       'SIPATUH <b>membetulkan NIP otomatis</b> dari data gaji: NIP rusak jadi angka (berakhiran 000), salah digit akhir, kosong, atau NIP milik orang lain (dicari dari nama, ditandai <b>mohon cek</b>). ' +
       'Total tiap file juga dicek dengan sheet REKAP TOTAL. Unduh daftar kesalahan untuk dikirim ke SKPD. Simpan ulang SKPD yang sama = data SKPD itu diganti.</div>' +
@@ -996,7 +996,9 @@
       '<button id="gdBtn" class="ke2">Unduh data gaji untuk cek pajak</button></div>' +
       '<div class="info">Pajak TPP dihitung bersama gaji, jadi SIPATUH memakai golongan, status keluarga (PTKP), bruto & PPh gaji dari data gaji. Unduh file ini bila ingin mengecek data tersebut (misal status kawin/anak atau golongan salah). File ini bukan untuk SIPD.</div><div id="cgHasil"></div></div>';
     if (isAdmin()) api('daftarSkpd').then(function (j) { $('cgSkpd').innerHTML = '<option value="">Semua SKPD</option>' + opsi(j.skpd); });
-    if (isAdmin()) $('mFile').onchange = function () { var fs = Array.prototype.slice.call(this.files); if (fs.length) pilihTppMassal(fs); };
+    if (isAdmin()) $('mFile').onchange = function () { var fs = Array.prototype.slice.call(this.files); if (fs.length) jalan('Membuka file…', bukaZip(fs)).then(function (h) {
+      if (!h.files.length) return pesan($('mPeta'), 'galat', 'Tidak ada file Excel (.xlsx) di file yang dipilih.');
+      pilihTppMassal(h.files, h.lewat); }).catch(function (e) { pesan($('mPeta'), 'galat', esc(e.message)); }); };
     if (isAdmin()) api('daftarSkpd').then(function (j) { $('tSkpd').innerHTML = '<option value="__FILE__">Sesuai kolom SKPD di file (banyak SKPD)</option>' + opsi(j.skpd); });
     var aturAkhir = function () { $('tAkhir').parentNode.style.display = $('tMode').value === 'TER' ? '' : 'none'; };
     $('tMode').onchange = aturAkhir; aturAkhir();
@@ -1123,7 +1125,23 @@
   }
 
   /* ---------- UNGGAH TPP BANYAK SKPD (BPKAD) ---------- */
-  function pilihTppMassal(files) {
+  /** File .zip dibuka di browser: semua Excel di dalamnya (termasuk di subfolder) dipakai, file lain dilewati. */
+  function bukaZip(files) {
+    var hasil = [], lewat = [];
+    return files.reduce(function (pr, f) { return pr.then(function () {
+      if (/\.xlsx?$/i.test(f.name)) { hasil.push(f); return; }
+      if (!/\.zip$/i.test(f.name)) { lewat.push(f.name); return; }
+      return muatSkrip(URL_JSZIP, 'JSZip').then(function (JSZip) { return JSZip.loadAsync(f); }).then(function (z) {
+        var isi = Object.keys(z.files).filter(function (n) { return !z.files[n].dir && !/(^|\/)(__MACOSX|\.)/.test(n); });
+        return isi.reduce(function (p2, n) { return p2.then(function () {
+          var nama = n.split('/').pop();
+          if (!/\.xlsx?$/i.test(nama) || /^~\$/.test(nama)) { lewat.push(f.name + ' › ' + nama); return; }
+          return z.files[n].async('blob').then(function (b) { hasil.push(new File([b], nama)); });
+        }); }, Promise.resolve());
+      }, function () { throw new Error('File ' + f.name + ' tidak bisa dibuka sebagai zip. File .rar harus dibuka dulu di komputer.'); });
+    }); }, Promise.resolve()).then(function () { return { files:hasil, lewat:lewat }; });
+  }
+  function pilihTppMassal(files, lewat) {
     $('mHasil').innerHTML = '';
     jalan('Menyiapkan…', Promise.all([muatSkrip('tpp-core.js', 'TPP'), api('daftarSkpd')])).then(function (x) {
       var daftar = x[1].skpd, T = window.TPP;
@@ -1133,6 +1151,7 @@
       $('mPeta').innerHTML = '<h3>' + files.length + ' file dipilih</h3><div class="tabel"><table><thead><tr><th>File</th><th>SKPD</th></tr></thead><tbody>' +
         files.map(function (f, i) { return '<tr><td>' + esc(f.name) + '</td><td><select class="mSkpd" data-i="' + i + '"><option value="">— pilih SKPD —</option>' + opsi(daftar, tebak[i]) + '</select>' +
           (pakai[tebak[i]] > 1 ? ' <b style="color:#b00">dobel</b>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        (lewat && lewat.length ? '<div class="info">Dilewati karena bukan file Excel: ' + lewat.map(esc).join(', ') + '</div>' : '') +
         (belum.length ? '<div class="peringatan"><b>' + belum.length + ' SKPD tidak ada filenya:</b> ' + belum.map(esc).join(', ') + '. Data SKPD ini di SIPATUH (kalau sudah ada) tidak berubah.</div>' : '') +
         '<div class="baris"><button id="mProses">Baca, betulkan NIP & hitung</button></div>';
       $('mProses').onclick = function () {

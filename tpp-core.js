@@ -578,8 +578,8 @@ async function buildUpload(templateBuf, rows, year, month) {
   let xml = await zip.file(sheetPath).async('string');
   const sstPath = 'xl/sharedStrings.xml';
   let sst = zip.file(sstPath) ? await zip.file(sstPath).async('string') : null;
-  if (!sst) throw new Error('Format upload tidak punya sharedStrings (format tidak dikenali).');
-  const sis = sst.match(/<si>[\s\S]*?<\/si>/g) || [];
+  const inline = !sst; // file format yang disimpan ulang (mis. openpyxl) memakai teks langsung di sel (inlineStr)
+  const sis = inline ? [] : sst.match(/<si>[\s\S]*?<\/si>/g) || [];
   const sstText = sis.map(x => (x.match(/<t[^>]*>([\s\S]*?)<\/t>/g) || []).map(t => t.replace(/<[^>]+>/g, '')).join(''));
   const sstIdx = new Map(); sstText.forEach((t, i) => { if (!sstIdx.has(t)) sstIdx.set(t, i); });
   const added = [];
@@ -592,27 +592,29 @@ async function buildUpload(templateBuf, rows, year, month) {
   const header = rowXml.filter(r => rowNum(r) === 1);
   const oldRows = rowXml.filter(r => rowNum(r) > 1);
   // gaya & atribut baris dari baris data contoh
-  const sample = oldRows.find(r => /<c r="A\d+"[^>]*t="s"/.test(r)) || oldRows[0];
+  const sample = oldRows.find(r => /<c r="A\d+"[^>]*t="(s|inlineStr)"/.test(r)) || oldRows[0];
   const rowAttr = (sample.match(/^<row ([^>]*?)\/?>/)[1]).replace(/ ?r="\d+"/, '').trim();
-  const cellS = {}; (sample.match(/<c [^>]*>/g) || []).forEach(c => { const ref = c.match(/r="([A-Z]+)\d+"/)[1]; const s = c.match(/ s="(\d+)"/); cellS[ref] = s ? s[1] : null; });
+  const cellS = {}, cellN = {}; (sample.match(/<c [^>]*>/g) || []).forEach(c => { const ref = c.match(/r="([A-Z]+)\d+"/)[1]; const s = c.match(/ s="(\d+)"/); cellS[ref] = s ? s[1] : null; cellN[ref] = / t="n"/.test(c); });
   // POTONGAN: ikuti bentuk yang paling banyak di format lama (teks '0' atau angka 0)
   let eText = 0, eNum = 0;
-  for (const r of oldRows) { const m = r.match(/<c r="E\d+"([^>]*)>/); if (!m || !/<v>/.test(r.slice(r.indexOf(m[0])))) continue; if (/t="s"/.test(m[1])) eText++; else eNum++; }
+  for (const r of oldRows) { const m = r.match(/<c r="E\d+"([^>]*)>/); if (!m || !/<v>|<is>/.test(r.slice(r.indexOf(m[0])))) continue; if (/t="(s|inlineStr|str)"/.test(m[1])) eText++; else eNum++; }
   const zeroText = eText > eNum;
   const serial = Math.round((Date.UTC(year, month - 1, 1) - Date.UTC(1899, 11, 30)) / 86400000);
   const S = c => cellS[c] != null ? ` s="${cellS[c]}"` : '';
+  const N = c => S(c) + (cellN[c] ? ' t="n"' : ''); // angka: tulis t="n" bila format bulan lalu menulisnya
+  const teks = (c, r, t) => inline ? `<c r="${c}${r}"${S(c)} t="inlineStr"><is><t>${xmlEsc(String(t))}</t></is></c>` : `<c r="${c}${r}"${S(c)} t="s"><v>${sid(String(t))}</v></c>`;
   const out = [];
-  const emptyCell = c => c.replace(/<c ([^>]*?)(\/>|>[\s\S]*?<\/c>)/, (m, attrs) => '<c ' + attrs.replace(/\s*t="[^"]*"/, '').replace(/\s*$/, '') + '/>');
+  const emptyCell = c => /^<c [^>]*?(\/>|><\/c>)$/.test(c) ? c : c.replace(/<c ([^>]*?)(\/>|>[\s\S]*?<\/c>)/, (m, attrs) => '<c ' + attrs.replace(/\s*t="[^"]*"/, '').replace(/\s*$/, '') + '/>');
   const oldBy = new Map(oldRows.map(r => [rowNum(r), r]));
   rows.forEach((x, i) => {
     const r = i + 2;
     const extra = ((oldBy.get(r) || '').match(/<c [^>]*?(\/>|>[\s\S]*?<\/c>)/g) || []).filter(c => !/r="[A-G]\d+"/.test(c)).map(emptyCell).join('');
-    out.push(`<row r="${r}" ${rowAttr}>` +
-      `<c r="A${r}"${S('A')} t="s"><v>${sid(String(x.nip))}</v></c>` +
-      `<c r="B${r}"${S('B')}><v>${serial}</v></c><c r="C${r}"${S('C')}><v>${serial}</v></c>` +
-      `<c r="D${r}"${S('D')}><v>${Math.round(x.bruto)}</v></c>` +
-      (zeroText ? `<c r="E${r}"${S('E')} t="s"><v>${sid('0')}</v></c>` : `<c r="E${r}"${S('E')}><v>0</v></c>`) +
-      `<c r="F${r}"${S('F')}><v>${Math.round(x.pph)}</v></c><c r="G${r}"${S('G')}><v>${Math.round(x.bayar)}</v></c>${extra}</row>`);
+    out.push(`<row r="${r}"${rowAttr ? ' ' + rowAttr : ''}>` +
+      teks('A', r, x.nip) +
+      `<c r="B${r}"${N('B')}><v>${serial}</v></c><c r="C${r}"${N('C')}><v>${serial}</v></c>` +
+      `<c r="D${r}"${N('D')}><v>${Math.round(x.bruto)}</v></c>` +
+      (zeroText ? teks('E', r, '0') : `<c r="E${r}"${N('E')}><v>0</v></c>`) +
+      `<c r="F${r}"${N('F')}><v>${Math.round(x.pph)}</v></c><c r="G${r}"${N('G')}><v>${Math.round(x.bayar)}</v></c>${extra}</row>`);
   });
   // baris lama setelah data baru: isinya dikosongkan, gayanya tetap (sama seperti format bulan lalu)
   for (const r of oldRows) {
@@ -624,11 +626,11 @@ async function buildUpload(templateBuf, rows, year, month) {
   xml = xml.replace(/<dimension ref="([A-Z]+)1:([A-Z]+)(\d+)"\/>/, (m, c1, c2) => `<dimension ref="${c1}1:${c2}${lastRow}"/>`);
   zip.file(sheetPath, xml);
   // sharedStrings: string lama tetap di tempatnya, string baru ditambahkan di belakang
-  const cnt = (xml.match(/t="s"/g) || []).length;
+  if (!inline) { const cnt = (xml.match(/t="s"/g) || []).length;
   sst = sst.replace('</sst>', added.map(t => `<si><t>${xmlEsc(t)}</t></si>`).join('') + '</sst>')
            .replace(/uniqueCount="\d+"/, `uniqueCount="${sis.length + added.length}"`);
   sst = sst.replace(/ count="\d+"/, m => ` count="${Number(m.match(/\d+/)[0]) + added.length + cnt}"`);
-  zip.file(sstPath, sst);
+  zip.file(sstPath, sst); }
   const buffer = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
   return { buffer, report: { rows: rows.length, bruto: rows.reduce((s, x) => s + x.bruto, 0), pph: rows.reduce((s, x) => s + x.pph, 0), bayar: rows.reduce((s, x) => s + x.bayar, 0), zeroText } };
 }
