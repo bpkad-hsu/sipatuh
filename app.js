@@ -50,6 +50,53 @@
   }
   function barisSheet(ws) { return XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:'' }); }
   function cariKepala(rows, uji) { for (var i = 0; i < Math.min(rows.length, 30); i++) if (rows[i].some(function (c) { return uji(String(c).trim().toUpperCase()); })) return i; return -1; }
+  /* Nama dibandingkan longgar: gelar (di belakang koma maupun tanpa koma), ejaan NOR/NOOR, M./MUHAMMAD, A./AHMAD/AKHMAD tidak dianggap beda.
+     Ambang 0,6 sama dengan pencocokan gaji SIPD di Laporan TPP. */
+  var GELAR_NAMA = /^(SE|SH|SKM|ST|SP|SPD|SKOM|SKEP|SIP|SSOS|SAP|SAG|SPT|SSI|STP|SHI|SPDI|SPDSD|MM|MSI|MPD|MH|MT|MAP|MAG|MKES|MA|AMD|AMK|AMKEB|AMKEP|APT|NS|BSC|MBA|MSC|DR|DRS|DRA|IR|H|HJ)$/;
+  function kunciNama(s) {
+    s = String(s || '').toUpperCase(); var k = s.indexOf(','); if (k >= 0) s = s.slice(0, k).trim() ? s.slice(0, k) : s.slice(k + 1);
+    var t = s.trim().split(/\s+/).filter(function (w, i) { return i === 0 || !/^[A-Z]{1,2}(\.[A-Z]{1,4})+\.?$/.test(w); });
+    while (t.length > 1 && GELAR_NAMA.test(t[t.length - 1].replace(/[^A-Z]/g, ''))) t.pop();
+    s = t.join(' ').replace(/\bS\.?\s?PD\.?(\s?SD|\s?I)?\b/g, '').replace(/\b(MUHAMMAD|MUAHAMMAD|MUHAMAD|MOH|MOHD|MOHAMMAD)\b\.?/g, 'M ').replace(/\b(AKHMAD|AHMAD)\b/g, 'A ');
+    return s.replace(/\b(HJ|HAJI|HAJAH|H|DRS|DR|IR|ST)\b\.?/g, ' ').replace(/[^A-Z]/g, '');
+  }
+  function miripNama(x, y) {
+    var a = kunciNama(x), b = kunciNama(y); if (!a || !b) return 0;
+    if ((a.indexOf(b) >= 0 || b.indexOf(a) >= 0) && Math.min(a.length, b.length) / Math.max(a.length, b.length) >= 0.6) return 1;
+    var prev = [], i, j; for (j = 0; j <= b.length; j++) prev.push(0);
+    for (i = 1; i <= a.length; i++) { var cur = [0]; for (j = 1; j <= b.length; j++) cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]); prev = cur; }
+    return 2 * prev[b.length] / (a.length + b.length);
+  }
+  /** Indeks data gaji satu bulan: [{nip, nama, skpd}] */
+  function indeksGaji(list) {
+    var I = { nip:{}, p15:{}, nama:{}, semua:list };
+    list.forEach(function (g) { I.nip[g.nip] = g; (I.p15[g.nip.slice(0, 15)] = I.p15[g.nip.slice(0, 15)] || []).push(g); var k = kunciNama(g.nama); (I.nama[k] = I.nama[k] || []).push(g); });
+    return I;
+  }
+  /** Cari NIP yang benar dari data gaji. Hasil null = tidak perlu/tidak bisa diubah; {nip, cara, cek} = diganti. */
+  function cariNipBenar(nip, nama, skpd, I) {
+    if (/^\d{15}/.test(nip)) {
+      var c = (I.p15[nip.slice(0, 15)] || []).filter(function (x) { return miripNama(nama, x.nama) >= 0.6; });
+      if (c.length === 1) return { nip:c[0].nip, cara:'digit akhir NIP salah' + (/000$/.test(nip) ? ' (NIP rusak jadi angka di Excel)' : ''), cek:false, g:c[0] };
+    }
+    var k = kunciNama(nama), c2 = I.nama[k] || [], sama = c2.filter(function (x) { return x.skpd === skpd; });
+    if (sama.length === 1) c2 = sama;
+    if (!c2.length && k.length >= 5) c2 = I.semua.filter(function (x) { return x.skpd === skpd && miripNama(nama, x.nama) >= 0.85; });
+    if (c2.length === 1) { var g = I.nip[nip];
+      return { nip:c2[0].nip, cara:!nip ? 'NIP kosong, diisi dari nama' : g ? 'NIP milik ' + String(g.nama).trim() + ', diganti NIP dari nama' : 'NIP tidak ada di data gaji, diganti NIP dari nama', cek:true, g:c2[0] }; }
+    return null;
+  }
+  /** Angka di sheet REKAP TOTAL file SKPD (baris TOTAL): bruto, bpjs, pph, dibayarkan. */
+  function bacaRekapSkpd(wb) {
+    var hasil = null;
+    wb.SheetNames.forEach(function (nm) { if (!/REKAP/i.test(nm)) return;
+      barisSheet(wb.Sheets[nm]).forEach(function (r) {
+        if (r.some(function (c) { return typeof c === 'string' && c.replace(/\s+/g, ' ').trim().toUpperCase() === 'TOTAL'; })) {
+          var a = r.filter(function (c) { return typeof c === 'number'; }); if (a.length >= 4) hasil = { bruto:a[0], bpjs:a[1], pph:a[2], bayar:a[3] }; }
+      }); });
+    return hasil;
+  }
+
   function nipTeks(v) {
     if (typeof v === 'number') { var s = v.toLocaleString('fullwide', { useGrouping:false }); return { nip:s, rusak:s.length === 18 }; }
     return { nip:String(v || '').replace(/\s/g, ''), rusak:false };
@@ -110,7 +157,7 @@
   }
 
   /** File TPP: template aplikasi (NIP, NAMA, NILAI TPP, BPJS, PPH 21) atau format MASTER (NIK/NIP, NAMA, BRUTO, BPJS, PPH 21, DIBAYARKAN, SKPD). */
-  function parseTpp(wb) {
+  function parseTpp(wb, simpanRusak) {
     var hasil = [], rusak = 0, adaPph = false, dilewati = [];
     wb.SheetNames.forEach(function (nm) {
       var rows = barisSheet(wb.Sheets[nm]);
@@ -123,13 +170,18 @@
         var r = rows[i], n = nipTeks(r[I.nip]);
         if (!/^\d{18}$/.test(n.nip) && !/^[A-Z]{2}\d+/.test(n.nip)) {
           if (/^(SUB\s*)?(TOTAL|JUMLAH)/i.test(n.nip) || /^(SUB\s*)?(TOTAL|JUMLAH)/i.test(String(r[0] || '').trim())) continue; // baris total di bawah tabel
+          if (simpanRusak && String(r[I.nama] || '').trim() && !/^(SUB\s*)?(TOTAL|JUMLAH)/i.test(String(r[I.nama]).trim())) {
+            var pph0 = I.pph >= 0 ? num(r[I.pph]) : 0;
+            hasil.push({ nip:/^\d+$/.test(n.nip) ? n.nip : '', nipFile:n.nip, nama:String(r[I.nama]).replace(/\s+/g, ' ').trim(), nilai:I.nilai >= 0 ? num(r[I.nilai]) : num(r[I.bruto]) - pph0, bpjs:I.bpjs >= 0 ? num(r[I.bpjs]) : 0, pphFile:pph0, skpd:I.skpd >= 0 ? String(r[I.skpd]).trim() : '', sheet:nm });
+            continue;
+          }
           if (n.nip || String(r[I.nama] || '').trim()) dilewati.push('Baris ' + (i + 1) + ' (' + nm + '): NIP "' + esc(n.nip || '(kosong)') + '" ' + esc(String(r[I.nama] || '')));
           continue;
         }
         if (n.rusak) rusak++;
         var pph = I.pph >= 0 ? num(r[I.pph]) : 0; if (I.pph >= 0 && String(r[I.pph]) !== '') adaPph = true;
         var nilai = I.nilai >= 0 ? num(r[I.nilai]) : num(r[I.bruto]) - pph;
-        hasil.push({ nip:n.nip, nama:String(r[I.nama] || '').replace(/\s+/g, ' ').trim(), nilai:nilai, bpjs:I.bpjs >= 0 ? num(r[I.bpjs]) : 0, pphFile:pph, skpd:I.skpd >= 0 ? String(r[I.skpd]).trim() : '' });
+        hasil.push({ nip:n.nip, nama:String(r[I.nama] || '').replace(/\s+/g, ' ').trim(), nilai:nilai, bpjs:I.bpjs >= 0 ? num(r[I.bpjs]) : 0, pphFile:pph, skpd:I.skpd >= 0 ? String(r[I.skpd]).trim() : '', rusakAngka:n.rusak, sheet:nm });
       }
     });
     return { rows:hasil, nipAngka:rusak, adaPph:adaPph, dilewati:dilewati };
@@ -176,7 +228,7 @@
     $('hPeran').textContent = (isAdmin() ? 'Administrator' : 'Operator SKPD') + ' · ' + S.user.USERNAME;
     var menu = [['PEKERJAAN', [['dasbor','Dasbor'],['gaji','Gaji'],['tpp','Hitung TPP'],['rampung','Estimasi & Rampung']]],
                 ['DATA', [['pegawai','Pegawai'],['unduh','Unduh']]]];
-    if (isAdmin()) menu.push(['ADMIN', [['admin','Pengguna & SKPD']]]);
+    if (isAdmin()) menu.push(['ADMIN', [['laporan','Laporan TPP'],['admin','Pengguna & SKPD']]]);
     var judul = {};
     $('tab').innerHTML = menu.map(function (g) { return '<div class="m-grup">' + g[0] + '</div>' + g[1].map(function (t) { judul[t[0]] = t[1];
       return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'aktif' : '') + '">' + ikon(t[0], 'm-ikon') + t[1] + '</button>'; }).join(''); }).join('');
@@ -184,7 +236,7 @@
     if (!judul[S.tab]) S.tab = 'dasbor';
     $('judulHal').textContent = judul[S.tab]; $('aksiHal').innerHTML = '';
     tampilPemberitahuan();
-    ({ dasbor:vDasbor, gaji:vGaji, tpp:vTpp, rampung:vRampung, pegawai:vPegawai, unduh:vUnduh, admin:vAdmin })[S.tab]();
+    ({ dasbor:vDasbor, gaji:vGaji, tpp:vTpp, rampung:vRampung, pegawai:vPegawai, unduh:vUnduh, admin:vAdmin, laporan:vLaporan })[S.tab]();
   }
 
   /* ---------- DASBOR ---------- */
@@ -195,6 +247,7 @@
     rampung:'<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/>',
     pegawai:'<circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 12 0v1M16 4a4 4 0 0 1 0 8M22 21v-1a6 6 0 0 0-4-5.6"/>',
     unduh:'<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+    laporan:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>',
     admin:'<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M9 12l2 2 4-4"/>',
     centang:'<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
     uang:'<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
@@ -432,23 +485,20 @@
   /* ---------- GAJI ---------- */
   function vGaji() {
     var h = '';
-    if (isAdmin()) h += '<div class="kartu"><h2>Unggah gaji se-kabupaten (khusus BPKAD)</h2>' +
+    if (isAdmin()) h += '<div class="kartu"><h2>Unggah gaji (khusus BPKAD)</h2>' +
       '<div class="baris"><label>Bulan <select id="gBln">' + opsiBulan() + '</select></label><label>Jenis <select id="gJns">' + opsi(JENIS_GAJI) + '</select></label>' +
-      '<label>File ekspor SIMGAJI (boleh beberapa: PNS, P3K, Pejabat) <input type="file" id="gFile" accept=".xlsx,.xls,.csv" multiple></label></div>' +
-      '<div class="info">File dibaca di komputer ini. Yang dikirim ke database hanya kolom yang perlu (NIP, nama, satker, golongan, status keluarga, bruto, PPh gaji, dasar pensiun & THR). Salinan utuh file SIMGAJI (termasuk NIK, NPWP, rekening) disimpan terpisah agar tiap SKPD bisa mengunduh file SIMGAJI miliknya sendiri untuk SIPD; SKPD hanya bisa mengunduh pegawai SKPD-nya. Mengunggah ulang bulan & jenis yang sama akan <b>mengganti</b> data PNS/P3K/Pejabat yang ada di file.</div>' +
-      '<div id="gHasil"></div></div>';
+      '<label>File gaji: Excel ekspor SIMGAJI dan/atau PDF daftar gaji (boleh beberapa sekaligus) <input type="file" id="gFile" accept=".xlsx,.xls,.csv,.pdf,application/pdf" multiple></label></div>' +
+      '<label class="cek"><input type="checkbox" id="gBeritahu" checked> Kirim pemberitahuan ke SKPD yang ada di file ini (hapus centang kalau hanya membetulkan file)</label>' +
+      '<div class="info"><b>SIPATUH membaca otomatis sesuai jenis file:</b><br>• <b>Excel SIMGAJI</b> (gaji induk, gaji 13, THR, dll.): data gaji disimpan; SKPD mengunduh file SIMGAJI miliknya untuk SIPD. Unggah ulang bulan & jenis yang sama <b>mengganti</b> data PNS/P3K/Pejabat yang ada di file.<br>• <b>PDF daftar gaji</b> (terusan, susulan, rapel): PDF disimpan apa adanya untuk diunduh SKPD, SKPD dibaca dari isi PDF, dan <b>angka gajinya dibaca</b> serta dicek lalu ikut dihitung pajaknya (tanpa Excel). PDF rekap/kulit hanya disimpan. Susulan beberapa bulan untuk pegawai yang sama: pilih semua PDF-nya sekaligus.</div>' +
+      '<div id="gHasil"></div><div id="dHasil"></div></div>';
     h += '<div class="kartu"><h2>Unduh data gaji ' + (isAdmin() ? '(semua / per SKPD)' : 'SKPD ' + esc(S.user.NAMA_SKPD)) + '</h2><div class="baris">' +
       '<label>Bulan <select id="gdBln">' + opsiBulan() + '</select></label><label>Jenis <select id="gdJns">' + opsi(JENIS_GAJI) + '</select></label>' +
       (isAdmin() ? '<label>SKPD <select id="gdSkpd"><option value="">Semua SKPD</option></select></label>' : '') +
       '</div><div class="baris"><button id="gpBtn">Unduh semua (1 ZIP): gaji + rekap bersih + potongan IWP</button><button id="gsBtn" class="ke2">Unduh gaji SIMGAJI saja (untuk SIPD)</button></div><div id="gsHasil"></div></div>';
-    if (isAdmin()) h += '<div class="kartu"><h2>Unggah dokumen PDF untuk SKPD (khusus BPKAD)</h2>' +
-      '<div class="baris"><label>Bulan <select id="dBln">' + opsiBulan() + '</select></label><label>Jenis <select id="dJns">' + opsi(JENIS_GAJI, 'TERUSAN') + '</select></label>' +
-      '<label>File PDF (boleh beberapa sekaligus) <input type="file" id="dFile" accept=".pdf,application/pdf" multiple></label></div>' +
-      '<div class="info">Contoh: daftar gaji terusan / susulan dan rekapnya (kulit). PDF disimpan <b>apa adanya</b>, SKPD mengunduh file yang sama persis. SKPD dibaca otomatis dari isi PDF (nama satker di kop daftar gaji); periksa dan ganti kalau salah. Tiap SKPD hanya bisa melihat PDF miliknya. Catatan: PDF ini hanya untuk dibagikan, angka pajaknya tetap dari file Excel yang diunggah di kartu atas.</div><div id="dHasil"></div></div>';
     h += '<div class="kartu"><h2>Dokumen PDF dari BPKAD (' + S.tahun + ')</h2><div id="dDaftar">Memuat…</div></div>';
-    if (isAdmin()) h += '<div class="kartu"><h2>Kirim pemberitahuan ke SKPD (khusus BPKAD)</h2>' +
+    if (isAdmin()) h += '<div class="kartu"><h2>Pemberitahuan ke SKPD: cek / kirim ulang / isi email (khusus BPKAD)</h2>' +
       '<div class="baris"><label>Bulan <select id="nBln">' + opsiBulan() + '</select></label><label>Jenis <select id="nJns">' + opsi(JENIS_GAJI) + '</select></label><button id="nCek">Lihat SKPD penerima</button></div>' +
-      '<div class="info">Kirim setelah <b>semua</b> file bulan & jenis ini selesai diunggah (gaji Excel dan/atau PDF). Penerima otomatis hanya SKPD yang punya data di bulan & jenis itu: gaji induk/13/THR ke semua SKPD, susulan/rapel/terusan hanya ke SKPD yang ada. Pemberitahuan muncul di SIPATUH saat SKPD membuka aplikasi, dan dikirim ke email SKPD kalau alamatnya diisi.</div><div id="nHasil"></div></div>';
+      '<div class="info">Pemberitahuan <b>terkirim otomatis</b> setiap kali Bapak mengunggah gaji (Excel) atau PDF, ke SKPD yang ada di file yang diunggah saja (gaji induk/13/THR biasanya semua SKPD; susulan/rapel/terusan hanya SKPD yang ada). Unggah lagi = pemberitahuan baru lagi. Muncul di SIPATUH saat SKPD membuka aplikasi, dan ke email SKPD kalau alamatnya diisi. Kartu ini hanya untuk melihat siapa yang sudah diberi tahu, mengisi email SKPD, atau mengirim ulang.</div><div id="nHasil"></div></div>';
     h += '<div class="kartu"><h2>Rekap bersih & potongan IWP (semua SKPD)</h2><div class="baris">' +
       '<label>Bulan <select id="grBln">' + opsiBulan() + '</select></label><label>Jenis <select id="grJns">' + opsi(JENIS_GAJI) + '</select></label></div>' +
       '<div class="baris"><button class="grB">Unduh rekap bersih</button><button class="grB" data-iwp="1">Unduh potongan IWP</button></div>' +
@@ -457,10 +507,13 @@
     muatDokumen();
     if (isAdmin()) {
       api('daftarSkpd').then(function (j) { $('gdSkpd').innerHTML = '<option value="">Semua SKPD</option>' + opsi(j.skpd); skpdDok = j.skpd; });
-      $('dFile').onchange = function () { pilihDokumen(Array.prototype.slice.call(this.files)); };
       $('nCek').onclick = cekPemberitahuan;
       $('gFile').onchange = function () {
-        var files = Array.prototype.slice.call(this.files); if (!files.length) return;
+        var semua = Array.prototype.slice.call(this.files); if (!semua.length) return;
+        var pdf = semua.filter(function (f) { return /\.pdf$/i.test(f.name); }), files = semua.filter(function (f) { return !/\.pdf$/i.test(f.name); });
+        $('gHasil').innerHTML = ''; $('dHasil').innerHTML = '';
+        if (pdf.length) pilihDokumen(pdf);
+        if (!files.length) return;
         jalan('Membaca file…', Promise.all(files.map(bacaFile))).then(function (wbs) {
           var rows = [], rusak = 0, mentah = { kolom:null, rows:[] }, isiBank = 0;
           var salahFile = [];
@@ -481,8 +534,8 @@
             '<button id="gKirim">Simpan ke database: ' + BULAN[$('gBln').value] + ' ' + S.tahun + ' – ' + $('gJns').selectedOptions[0].text + '</button>');
           if (!$('gKirim')) return;
           $('gKirim').onclick = function () {
-            jalan('Menyimpan ' + rows.length + ' pegawai…', api('uploadGaji', { tahun:S.tahun, bulan:Number($('gBln').value), jenis:$('gJns').value, rows:rows, mentah:mentah })).then(function (j) {
-              pesan(el, j.satkerTanpaPeta.length ? 'peringatan' : 'info', 'Tersimpan (' + rp(j.jumlah) + ' baris di ' + j.kode + ').' + ((j.satkerOtomatis || []).length ? '<br><b>Satker baru, SKPD-nya diisi otomatis</b> (sudah dicatat di MAP_SATKER, cek bila perlu): ' + j.satkerOtomatis.map(function (x) { return esc(x[0]) + ' → <b>' + esc(x[1]) + '</b>'; }).join('; ') : '') + (j.satkerTanpaPeta.length ? '<br><b>Satker belum punya SKPD</b> (tambahkan di sheet MAP_SATKER lalu unggah ulang): ' + j.satkerTanpaPeta.map(esc).join('; ') : ''));
+            jalan('Menyimpan ' + rows.length + ' pegawai…', api('uploadGaji', { tahun:S.tahun, bulan:Number($('gBln').value), jenis:$('gJns').value, rows:rows, mentah:mentah, beritahu:$('gBeritahu').checked })).then(function (j) {
+              pesan(el, j.satkerTanpaPeta.length ? 'peringatan' : 'info', 'Tersimpan (' + rp(j.jumlah) + ' baris di ' + j.kode + ').' + ((j.satkerOtomatis || []).length ? '<br><b>Satker baru, SKPD-nya diisi otomatis</b> (sudah dicatat di MAP_SATKER, cek bila perlu): ' + j.satkerOtomatis.map(function (x) { return esc(x[0]) + ' → <b>' + esc(x[1]) + '</b>'; }).join('; ') : '') + (j.satkerTanpaPeta.length ? '<br><b>Satker belum punya SKPD</b> (tambahkan di sheet MAP_SATKER lalu unggah ulang): ' + j.satkerTanpaPeta.map(esc).join('; ') : '') + teksOtomatis([j.pemberitahuan]));
             });
           };
         });
@@ -591,14 +644,121 @@
     function baca() { return r.read().then(function (x) { if (x.done) return; bag.push(x.value); return baca(); }); }
     return baca().catch(function () {}).then(function () { var t = ''; bag.forEach(function (c) { for (var i = 0; i < c.length; i += 8192) t += String.fromCharCode.apply(null, c.subarray(i, i + 8192)); }); return t; });
   }
-  function teksPdf(buf) {
+  /** Isi PDF per halaman: [[{x,y,s}]] (posisi teks dari perintah Tm sebelum Tj). */
+  function halamanPdf(buf) {
     var b = new Uint8Array(buf), s = '', i, jobs = [], re = /stream\r?\n/g, m;
     for (i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
-    while ((m = re.exec(s)) && jobs.length < 50) { var a = m.index + m[0].length, z = s.indexOf('endstream', a); if (z < 0) break; jobs.push(inflate(b.subarray(a, z))); re.lastIndex = z; }
+    while ((m = re.exec(s)) && jobs.length < 200) { var a = m.index + m[0].length, z = s.indexOf('endstream', a); if (z < 0) break; jobs.push(inflate(b.subarray(a, z))); re.lastIndex = z; }
     return Promise.all(jobs).then(function (isi) {
-      var out = []; isi.forEach(function (t) { var r2 = /\(((?:\\.|[^\\)])*)\)\s*Tj/g, x; while ((x = r2.exec(t))) out.push(x[1].replace(/\\([()\\])/g, '$1')); });
-      return out;
+      return isi.map(function (t) {
+        var out = [], r2 = /(?:(-?[\d.]+)\s+(-?[\d.]+)\s+Tm[^()]*?)?\(((?:\\.|[^\\)])*)\)\s*Tj/g, x, px = 0, py = 0;
+        while ((x = r2.exec(t))) { if (x[1] !== undefined) { px = Number(x[1]); py = Number(x[2]); } out.push({ x:px, y:py, s:x[3].replace(/\\([()\\])/g, '$1') }); }
+        return out;
+      }).filter(function (h) { return h.length; });
     }).catch(function () { return []; });
+  }
+  function teksPdf(hal) { var out = []; (hal || []).forEach(function (h) { h.forEach(function (it) { out.push(it.s); }); }); return out; }
+
+  /* ---------- baca angka gaji dari PDF "DAFTAR PEMBAYARAN GAJI" SIMGAJI (terusan, susulan, dll.) ---------- */
+  var LABEL_PDF = { GAJIPOKOK:'gp', TUNJISTRISMI:'istri', TUNJANAK:'anak', JUMLAH:'jumlah', TUNJESELON:'eselon', TUNJFUNGUMUM:'fu', TUNJFUNGSIONAL:'fung', TUNJKHUSUS:'khusus',
+    TUNJTERPENCIL:'terpencil', TKD:'tkd', TUNJBERAS:'beras', TUNJPAJAK:'tpph', TUNJBPJSKES:'bpjs', TUNJBPJSKES4:'bpjs', TUNJJKK:'jkk', TUNJJKM:'jkm', TAPERAPK:'tapera',
+    PEMBULATAN:'bul', JMLKOTOR:'kotor', POTPAJAK:'pph', POTBPJSKES:'pBpjs', POTIWP1:'iwp1', POTIWP8:'iwp8', POTTAPERUM:'pTaperum', POTJKK:'pJkk', POTJKM:'pJkm',
+    HUTANGLAIN2:'pHutang', BULOG:'pBulog', SEWARUMAH:'pSewa', TAPERAPEG:'pTaperaPeg', JMLPOTONGAN:'pot', JUMLAHBERSIH:'bersih' };
+  var MASUK_PDF = ['gp','istri','anak','eselon','fu','fung','khusus','terpencil','tkd','beras','tpph','bpjs','jkk','jkm','tapera','bul'];
+  var POTONG_PDF = ['pph','pBpjs','iwp1','iwp8','pTaperum','pJkk','pJkm','pHutang','pBulog','pSewa','pTaperaPeg','pTapera'];
+  function angkaPdf(t) { return /^-?\d{1,3}(,\d{3})*$/.test(String(t).trim()) ? Number(String(t).replace(/,/g, '')) : null; }
+  function tengah(it) { return it.x + String(it.s).length * 1.9; }
+  /** Hasil: { daftar:bool, bulan, tahun, satker, peg:[{nip,nama,tgl,sts,gol,mkg,npwp,rek,f:{...},cek:[...]}] } */
+  function bacaGajiPdf(hal) {
+    var semua = teksPdf(hal).join('\n'), hasil = { daftar:/DAFTAR PEMBAYARAN GAJI/i.test(semua), bulan:0, tahun:0, satker:'', peg:[] };
+    var mb = semua.match(/BULAN\s*:\s*([A-Z]+)\s+(\d{4})/i);
+    if (mb) { hasil.bulan = BULAN.map(function (b) { return b.toUpperCase(); }).indexOf(mb[1].toUpperCase()); hasil.tahun = Number(mb[2]); }
+    if (!hasil.daftar) return hasil;
+    var kepala = null;
+    hal.forEach(function (items) {
+      items.forEach(function (it) { var m = String(it.s).match(/^\s*\[(.*?)\]\s*(.*)$/); if (m && !hasil.satker) hasil.satker = (m[2] || m[1]).replace(/\s+/g, ' ').trim(); });
+      if (!hasil.satker) items.forEach(function (it, k) { if (/DAFTAR PEMBAYARAN GAJI/i.test(it.s) && items[k + 1] && !/BULAN/i.test(items[k + 1].s)) hasil.satker = String(items[k + 1].s).replace(/\s+/g, ' ').trim(); });
+      // baris judul kolom
+      var lab = items.filter(function (it) { return it.x >= 265 && LABEL_PDF[String(it.s).toUpperCase().replace(/[^A-Z0-9]/g, '')]; });
+      if (lab.some(function (it) { return LABEL_PDF[String(it.s).toUpperCase().replace(/[^A-Z0-9]/g, '')] === 'gp'; })) {
+        lab.sort(function (a, b) { return b.y - a.y; });
+        var baris = [];
+        lab.forEach(function (it) { var k = String(it.s).toUpperCase().replace(/[^A-Z0-9]/g, ''), f = LABEL_PDF[k];
+          if (f === 'tapera' && it.x >= 575) f = 'pTapera';
+          var b = baris[baris.length - 1]; if (!b || Math.abs(b.y - it.y) > 1.6) baris.push(b = { y:it.y, l:[] }); b.l.push({ f:f, c:tengah(it) }); });
+        var sp = baris.length > 1 ? (baris[0].y - baris[baris.length - 1].y) / (baris.length - 1) : 10;
+        kepala = { baris:baris, sp:sp };
+      }
+      if (!kepala) return;
+      items.forEach(function (n) {
+        if (!(n.x < 200 && /^\d{18}$/.test(String(n.s).trim()))) return;
+        var y0 = n.y, p = { nip:String(n.s).trim(), nama:'', tgl:'', sts:'', gol:'', mkg:'', npwp:'', rek:'', f:{}, lebih:[] }, sp = 10;
+        items.forEach(function (it) { if (it.x < 200 && /^\d{2}-\d{2}-\d{4}$/.test(String(it.s).trim()) && it.y > y0 + 5 && it.y < y0 + 15) sp = it.y - y0; });   // jarak baris (baris tanggal lahir di atas NIP)
+        var dekat = function (it, i) { return Math.abs(it.y - (y0 + (2 - i) * sp)) <= sp * 0.45; };
+        items.forEach(function (it) {
+          var t = String(it.s).trim(); if (!t) return;
+          if (it.x < 200) {
+            if (dekat(it, 0) && !angkaPdf(t) && !p.nama) p.nama = t.replace(/\s+/g, ' ');
+            else if (dekat(it, 1) && /^\d{2}-\d{2}-\d{4}$/.test(t)) p.tgl = t;
+            else if (dekat(it, 3)) { var g = t.match(/\(\s*\w+\s*-\s*(\w+)\s*\)\s*MKG\s*:\s*(\d+)/i); if (g) { p.gol = g[1]; p.mkg = g[2]; } }
+            else if (dekat(it, 4) && /^\d{15,16}$/.test(t)) p.npwp = t;
+          } else if (it.x < 265) { if (dekat(it, 0) && /^(TK|K|HB)\s*-\s*\d/.test(t)) p.sts = t.replace(/\s+/g, ''); }
+        });
+        kepala.baris.forEach(function (b, i) {
+          var nilai = items.filter(function (it) { return it.x >= 265 && dekat(it, i) && angkaPdf(it.s) !== null; });
+          nilai.forEach(function (v) {
+            if (v.x >= 727 && String(v.s).indexOf(',') < 0 && String(v.s).length >= 8) return;   // nomor rekening
+            var c = tengah(v), best = null, jarak = 45;
+            b.l.forEach(function (l) { var d = Math.abs(l.c - c); if (d < jarak && p.f[l.f] === undefined) { jarak = d; best = l; } });
+            if (best) p.f[best.f] = angkaPdf(v.s); else p.lebih.push(angkaPdf(v.s));
+          });
+        });
+        items.forEach(function (it) { var t = String(it.s).trim(); if (it.x >= 727 && /^\d{8,}$/.test(t) && it.y <= y0 + sp && it.y >= y0 - 4 * sp) p.rek = t; });
+        if (p.f.bersih === undefined && p.lebih.length) p.f.bersih = p.lebih[p.lebih.length - 1];
+        var F = function (k) { return Number(p.f[k]) || 0; }, jm = 0, jp = 0;
+        MASUK_PDF.forEach(function (k) { jm += F(k); }); POTONG_PDF.forEach(function (k) { jp += F(k); });
+        p.cek = [];
+        if (p.f.kotor === undefined) p.cek.push('jumlah kotor tidak terbaca');
+        else if (jm !== F('kotor')) p.cek.push('rincian penghasilan ' + rp(jm) + ' ≠ kotor ' + rp(F('kotor')));
+        if (p.f.pot !== undefined && jp !== F('pot')) p.cek.push('rincian potongan ' + rp(jp) + ' ≠ jumlah potongan ' + rp(F('pot')));
+        if (p.f.bersih === undefined) p.cek.push('jumlah bersih tidak terbaca');
+        else if (F('kotor') - F('pot') !== F('bersih')) p.cek.push('kotor − potongan ≠ bersih');
+        hasil.peg.push(p);
+      });
+    });
+    return hasil;
+  }
+  var KOLOM_SIMGAJI = ['NIP Pegawai','Nama Pegawai','NIK Pegawai','NPWP Pegawai','Tanggal Lahir Pegawai','Tipe Jabatan','Nama Jabatan','Eselon','Status ASN','golongan','Masa Kerja Golongan','Alamat','Status Pernikahan','Jumlah Istri_Suami','Jumlah Anak','Jumlah Tanggungan','Pasangan PNS','NIP Pasangan','Kode Bank','Nama Bank','Nomor Rekening Bank Pegawai','Gaji Pokok','Perhitungan Suami_Istri','Perhitungan Anak','Tunjangan Keluarga','Tunjangan Jabatan','Tunjangan Fungsional','Tunjangan Fungsional Umum','Tunjangan Beras','Tunjangan PPh','Pembulatan Gaji','Iuran Jaminan Kesehatan','Iuran Jaminan Kecelakaan Kerja','Iuran Jaminan Kematian','Iuran Simpanan Tapera','Iuran Pensiun','Tunjangan Khusus Papua','Tunjangan Jaminan Hari Tua','Potongan IWP','Potongan PPh 21','Zakat','Bulog','Jumlah Gaji dan Tunjangan','Jumlah Potongan','Jumlah Ditransfer','Nama Satker'];
+  /** Satu baris SIMGAJI dari hasil PDF; data pribadi (NIK, alamat, jabatan, rekening, satker) diambil dari gaji induk terakhir bila ada. */
+  function barisDariPdf(p, kolom, dasar, satkerPdf) {
+    var o = dasar ? dasar.slice() : kolom.map(function () { return null; }), ix = function (n) { return kolom.indexOf(n); };
+    var set = function (n, v) { var i = ix(n); if (i >= 0) o[i] = v; };
+    for (var i = ix('Gaji Pokok'); i >= 0 && i <= ix('Jumlah Ditransfer'); i++) if (typeof o[i] === 'number' || o[i] === null) o[i] = 0;
+    if (!dasar) {
+      var stsK = /^K/.test(p.sts), anak = Number((p.sts.match(/(\d)$/) || [])[1] || 0);
+      set('NIP Pegawai', p.nip); set('Nama Pegawai', p.nama); set('NPWP Pegawai', p.npwp); set('Tanggal Lahir Pegawai', p.tgl);
+      set('Status ASN', H.asnDariNip(p.nip) === 'P3K' ? '2' : '1'); set('golongan', p.gol); set('Masa Kerja Golongan', Number(p.mkg) || 0);
+      set('Status Pernikahan', stsK ? '1' : '2'); set('Jumlah Istri_Suami', stsK ? 1 : 0); set('Jumlah Anak', anak); set('Jumlah Tanggungan', anak + (stsK ? 1 : 0));
+      set('Nomor Rekening Bank Pegawai', p.rek); set('Nama Satker', satkerPdf);
+    }
+    var F = function (k) { return Number(p.f[k]) || 0; };
+    set('Gaji Pokok', F('gp')); set('Perhitungan Suami_Istri', F('istri')); set('Perhitungan Anak', F('anak')); set('Tunjangan Keluarga', F('istri') + F('anak'));
+    set('Tunjangan Jabatan', F('eselon')); set('Tunjangan Fungsional', F('fung')); set('Tunjangan Fungsional Umum', F('fu') + F('khusus') + F('terpencil') + F('tkd'));
+    set('Tunjangan Beras', F('beras')); set('Tunjangan PPh', F('tpph')); set('Pembulatan Gaji', F('bul'));
+    set('Iuran Jaminan Kesehatan', F('bpjs')); set('Iuran Jaminan Kecelakaan Kerja', F('jkk')); set('Iuran Jaminan Kematian', F('jkm')); set('Iuran Simpanan Tapera', F('tapera'));
+    set('Tunjangan Jaminan Hari Tua', F('iwp8')); set('Potongan IWP', F('iwp1')); set('Potongan PPh 21', F('pph')); set('Bulog', F('pBulog'));
+    set('Jumlah Gaji dan Tunjangan', F('kotor')); set('Jumlah Potongan', F('pot')); set('Jumlah Ditransfer', F('bersih'));
+    return o;
+  }
+  /** Gabung pegawai yang sama dalam satu kali unggah (mis. susulan Oktober + November) menjadi satu baris. */
+  function gabungPeg(list) {
+    var o = {}, urut = [];
+    list.forEach(function (p) {
+      var a = o[p.nip]; if (!a) { o[p.nip] = a = JSON.parse(JSON.stringify(p)); a.sumber = [p.sumber]; a.cek = p.cek.slice(); urut.push(p.nip); return; }
+      Object.keys(p.f).forEach(function (k) { a.f[k] = (Number(a.f[k]) || 0) + (Number(p.f[k]) || 0); });
+      a.sumber.push(p.sumber); a.cek = a.cek.concat(p.cek);
+    });
+    return urut.map(function (k) { return o[k]; });
   }
   function kunciSatker(t) { return String(t || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); }
   /** Tebak SKPD dari isi PDF: cari nama satker/unit yang dikenal (peta satker + aturan sekolah, camat, DPRD, puskesmas). */
@@ -622,9 +782,18 @@
     if (!files.length) return;
     var siap = skpdDok.length ? Promise.resolve(skpdDok) : api('daftarSkpd').then(function (j) { return (skpdDok = j.skpd); });
     var petaP = api('getMap').then(function (j) { var o = {}; j.map.forEach(function (r) { o[kunciSatker(r[0])] = String(r[1]); }); return o; }).catch(function () { return {}; });
-    var isiP = Promise.all(files.map(bacaBuffer)).then(function (bs) { return Promise.all(bs.map(function (b) { return teksPdf(b); })).then(function (t) { return [bs, t]; }); });
-    jalan('Membaca file…', Promise.all([siap, isiP, petaP])).then(function (x) {
-      var daftar = x[0], isi = x[1][0], teks = x[1][1], peta = x[2];
+    var isiP = Promise.all(files.map(bacaBuffer)).then(function (bs) { return Promise.all(bs.map(function (b) { return halamanPdf(b); })).then(function (t) { return [bs, t]; }); });
+    var data = { peg:[], kolom:KOLOM_SIMGAJI, dasar:{}, bulanPdf:{} };
+    jalan('Membaca file…', Promise.all([siap, isiP, petaP]).then(function (x) {
+      var pegAll = [];
+      x[1][1].forEach(function (hal, i) { var g = bacaGajiPdf(hal); if (g.bulan) data.bulanPdf[BULAN[g.bulan] + ' ' + g.tahun] = 1;
+        g.peg.forEach(function (p) { p.sumber = files[i].name; p.satkerPdf = g.satker; pegAll.push(p); }); });
+      data.peg = gabungPeg(pegAll);
+      if (!data.peg.length) return x;
+      return api('getBarisSimgaji', { tahun:S.tahun, nip:data.peg.map(function (p) { return p.nip; }) }).then(function (j) {
+        if (j.kolom && j.kolom.length) data.kolom = j.kolom; data.dasar = j.data || {}; return x; });
+    })).then(function (x) {
+      var daftar = x[0], isi = x[1][0], teks = x[1][1].map(teksPdf), peta = x[2];
       var F = files.map(function (f, i) { var b = new Uint8Array(isi[i]);
         var salah = !b.length ? 'file kosong' : !(b[0] === 37 && b[1] === 80 && b[2] === 68 && b[3] === 70) ? 'bukan PDF' : b.length > 5 * 1024 * 1024 ? 'lebih dari 5 MB' : '';
         var dariIsi = salah ? null : tebakSkpdIsi(teks[i], peta, daftar), dariNama = dariIsi ? '' : tebakSkpdFile(f.name, daftar);
@@ -636,23 +805,63 @@
         return '<tr><td>' + esc(f.nama) + '</td><td>' + rp(Math.ceil(f.ukuran / 1024)) + ' KB</td><td>' + (f.salah ? '<b style="color:#b00">Tidak bisa: ' + f.salah + '</b>' :
           '<select class="dSkpd" data-i="' + i + '" style="max-width:340px"><option value="">— pilih SKPD —</option>' + opsi(daftar, f.tebak) + '</select><br>' + (f.tebak ? '<small>(' + esc(f.ket) + ')</small>' : '<small style="color:#b00">belum bisa ditebak, pilih sendiri</small>')) + '</td></tr>';
       }).join('') + '</table></div>' +
-        (bisa.length ? '<button id="dKirim">Simpan ' + bisa.length + ' file PDF: ' + BULAN[$('dBln').value] + ' ' + S.tahun + ' – ' + $('dJns').selectedOptions[0].text + '</button>' : '');
+        tabelDataPdf(data) +
+        (bisa.length ? '<button id="dKirim">Simpan ' + bisa.length + ' file PDF' + (data.peg.length ? ' + data gaji ' + data.peg.filter(function (p) { return !p.cek.length; }).length + ' pegawai' : '') + ': ' + BULAN[$('gBln').value] + ' ' + S.tahun + ' – ' + $('gJns').selectedOptions[0].text + '</button>' : '');
       if (!$('dKirim')) return;
       if ($('dSama')) $('dSama').onchange = function () { var v = this.value; if (v) Array.prototype.forEach.call(document.querySelectorAll('.dSkpd'), function (x) { x.value = v; }); };
       $('dKirim').onclick = function () {
         var pilih = {}, kurang = [];
         Array.prototype.forEach.call(document.querySelectorAll('.dSkpd'), function (sel) { var i = Number(sel.getAttribute('data-i')); pilih[i] = sel.value; if (!sel.value) kurang.push(F[i].nama); });
         if (kurang.length) { alert('SKPD belum dipilih untuk: ' + kurang.join(', ')); return; }
-        var bln = Number($('dBln').value), jns = $('dJns').value, selesai = [], ganti = 0;
+        var bln = Number($('gBln').value), jns = $('gJns').value, selesai = [], ganti = 0, pb = [], hasilData = null, revisi = [];
+        var blnPdf = Object.keys(data.bulanPdf), dipilih = BULAN[bln] + ' ' + S.tahun;
+        if (blnPdf.length && (blnPdf.length > 1 || blnPdf[0] !== dipilih)) { alert('Bulan di PDF (' + blnPdf.join(', ') + ') berbeda dengan Bulan yang dipilih (' + dipilih + '). Betulkan pilihan Bulan (atau Tahun) dulu, lalu klik Simpan lagi.'); return; }
+        if (jns === 'INDUK' && data.peg.length) { alert('PDF berisi daftar gaji per pegawai. Untuk gaji induk pakai file Excel SIMGAJI di kartu atas; untuk PDF pilih jenis Susulan / Terusan / Rapel / Lainnya.'); return; }
         var antre = F.map(function (f, i) { return f.salah ? null : function () {
           muat(true, 'Menyimpan ' + (selesai.length + 1) + ' dari ' + bisa.length + ': ' + f.nama);
-          return api('uploadDokumen', { tahun:S.tahun, bulan:bln, jenis:jns, skpd:pilih[i], nama:f.nama, data:keBase64(f.buf) }).then(function (j) { if (j.ganti) ganti++; selesai.push(f.nama + ' → ' + pilih[i]); }); }; }).filter(Boolean);
+          return api('uploadDokumen', { tahun:S.tahun, bulan:bln, jenis:jns, skpd:pilih[i], nama:f.nama, data:keBase64(f.buf) }).then(function (j) { if (j.ganti) { ganti++; if (revisi.indexOf(pilih[i]) < 0) revisi.push(pilih[i]); } selesai.push(f.nama + ' → ' + pilih[i]); }); }; }).filter(Boolean);
+        var tujuan = []; F.forEach(function (f, i) { if (!f.salah && tujuan.indexOf(pilih[i]) < 0) tujuan.push(pilih[i]); });
+        var baik = data.peg.filter(function (p) { return !p.cek.length; });
+        if (baik.length) antre.push(function () {
+          muat(true, 'Menyimpan data gaji ' + baik.length + ' pegawai dari PDF…');
+          var wb = XLSX.utils.book_new(), aoa = [data.kolom].concat(baik.map(function (p) { return barisDariPdf(p, data.kolom, data.dasar[p.nip] ? JSON.parse(data.dasar[p.nip].data) : null, p.satkerPdf); }));
+          XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Sheet1');
+          var wb2 = XLSX.read(XLSX.write(wb, { bookType:'xlsx', type:'array' }), { type:'array' });   // baca ulang seperti file Excel SIMGAJI
+          return api('uploadGaji', { tahun:S.tahun, bulan:bln, jenis:jns, rows:parseGaji(wb2).rows, mentah:mentahGaji(wb2), mode:'NIP', beritahu:false }).then(function (j) { hasilData = j; (j.revisiGrup || []).forEach(function (k) { if (revisi.indexOf(k) < 0) revisi.push(k); }); });
+        });
+        if ($('gBeritahu').checked) antre.push(function () { muat(true, 'Mengirim pemberitahuan…'); return api('kirimPemberitahuan', { tahun:S.tahun, bulan:bln, jenis:jns, skpd:tujuan, revisi:revisi }).then(function (h) { pb.push(h); }, function (e) { pb.push({ skpd:[], gagal:['Pemberitahuan gagal: ' + (e.message || e)] }); }); });
         jalan('Menyimpan…', antre.reduce(function (p, fn) { return p.then(fn); }, Promise.resolve())).then(function () {
-          pesan($('dHasil'), 'info', 'Tersimpan ' + selesai.length + ' file PDF (' + BULAN[bln] + ' ' + S.tahun + ', ' + esc(jns) + ')' + (ganti ? ', ' + ganti + ' di antaranya mengganti file bernama sama' : '') + ':<ul style="margin:6px 0 0 18px">' + selesai.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>');
-          $('dFile').value = ''; muatDokumen();
+          var gagalData = data.peg.filter(function (p) { return p.cek.length; });
+          pesan($('dHasil'), gagalData.length ? 'peringatan' : 'info', 'Tersimpan ' + selesai.length + ' file PDF (' + BULAN[bln] + ' ' + S.tahun + ', ' + esc(jns) + ')' + (ganti ? ', ' + ganti + ' di antaranya mengganti file bernama sama' : '') + ':<ul style="margin:6px 0 0 18px">' + selesai.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' +
+            (hasilData ? '<b>Data gaji dari PDF tersimpan</b>: ' + baik.length + ' pegawai (total ' + rp(hasilData.jumlah) + ' baris di ' + esc(hasilData.kode) + '), ikut dihitung pajaknya dan bisa diunduh SKPD dalam format SIMGAJI.' + ((hasilData.satkerTanpaPeta || []).length ? '<br><b>Satker belum punya SKPD:</b> ' + hasilData.satkerTanpaPeta.map(esc).join('; ') : '') : '') +
+            (gagalData.length ? '<br><b style="color:#b00">Data gaji TIDAK disimpan</b> untuk ' + gagalData.map(function (p) { return esc(p.nama) + ' (' + esc(p.cek.join('; ')) + ')'; }).join(', ') + '. Kirim PDF-nya ke admin aplikasi untuk dicek.' : '') +
+            (pb.length ? teksOtomatis(pb) : '<br><small>Pemberitahuan tidak dikirim (centang dimatikan).</small>'));
+          $('gFile').value = ''; muatDokumen();
         }, function () { pesan($('dHasil'), 'galat', 'Berhenti di tengah. Yang sudah tersimpan: ' + (selesai.length ? selesai.map(esc).join('; ') : 'belum ada') + '. Pilih file lagi untuk melanjutkan.'); muatDokumen(); });
       };
     });
+  }
+  /** Tabel pegawai yang angkanya terbaca dari PDF (dicek kotor & bersih). */
+  function tabelDataPdf(data) {
+    if (!data.peg.length) return '';
+    var F = function (p, k) { return Number(p.f[k]) || 0; }, ok = data.peg.filter(function (p) { return !p.cek.length; }).length;
+    return '<h3 style="margin:16px 0 6px">Data gaji terbaca dari PDF (' + data.peg.length + ' pegawai)</h3>' +
+      '<div class="info">Angka dibaca langsung dari PDF dan dicek: rincian penghasilan = jumlah kotor, kotor − potongan = bersih. Data pribadi (NIK, alamat, rekening, satker) diambil dari gaji induk terakhir pegawai itu. Data ini ikut dihitung pajaknya dan bisa diunduh SKPD dalam format SIMGAJI.</div>' +
+      '<div class="tabel"><table><tr><th>Nama / NIP</th><th>Gaji induk terakhir</th><th>Kotor</th><th>Potongan</th><th>PPh</th><th>Bersih</th><th>Cek</th></tr>' + data.peg.map(function (p) {
+        var d = data.dasar[p.nip];
+        return '<tr><td>' + esc(p.nama) + '<br><small>' + esc(p.nip) + (p.sumber.length > 1 ? ' · gabungan ' + p.sumber.length + ' PDF' : '') + '</small></td><td>' + (d ? esc(BULAN[d.bulan] + ' ' + d.tahun) : '<small>tidak ada, data pribadi dari PDF</small>') + '</td>' +
+          '<td>' + rp(F(p, 'kotor')) + '</td><td>' + rp(F(p, 'pot')) + '</td><td>' + rp(F(p, 'pph')) + '</td><td>' + rp(F(p, 'bersih')) + '</td><td>' + (p.cek.length ? '<b style="color:#b00">✗ ' + esc(p.cek.join('; ')) + '</b>' : '✓ cocok') + '</td></tr>';
+      }).join('') + '</table></div>' + (ok < data.peg.length ? '<div class="peringatan">' + (data.peg.length - ok) + ' pegawai angkanya tidak cocok: PDF-nya tetap disimpan, tapi data gajinya tidak.</div>' : '');
+  }
+  /** Ringkasan pemberitahuan otomatis setelah unggah. */
+  function teksOtomatis(list) {
+    var skpd = [], email = 0, tanpa = [], gagal = [], rv = [];
+    list.forEach(function (h) { if (!h) return; skpd = skpd.concat(h.skpd || []); email += h.email || 0; tanpa = tanpa.concat(h.tanpaEmail || []); gagal = gagal.concat(h.gagal || []); rv = rv.concat(h.revisi || []); });
+    if (!list.length) return '<br><small>Pemberitahuan tidak dikirim (centang dimatikan).</small>';
+    if (!skpd.length && !gagal.length) return '<br><small>Pemberitahuan: tidak ada akun SKPD untuk data di file ini.</small>';
+    return '<br><b>Pemberitahuan otomatis</b> terkirim ke ' + skpd.length + ' SKPD di aplikasi' + (email ? ', ' + email + ' di antaranya juga lewat email' : '') + ': ' + skpd.map(function (k) { return esc(k) + (rv.indexOf(k) >= 0 ? ' <b>(revisi: diminta unduh ulang)</b>' : ''); }).join(', ') + '.' +
+      (tanpa.length ? '<br><small>Belum punya email (hanya di aplikasi): ' + tanpa.map(esc).join(', ') + '. Email bisa diisi di kartu Kirim ulang pemberitahuan.</small>' : '') +
+      (gagal.length ? '<br><b style="color:#b00">Email gagal:</b> ' + gagal.map(esc).join('; ') : '');
   }
   function cekPemberitahuan() {
     var bln = Number($('nBln').value), jns = $('nJns').value, teks = BULAN[bln] + ' ' + S.tahun + ' – ' + $('nJns').selectedOptions[0].text;
@@ -665,21 +874,24 @@
       }).join('') + '</table></div>' +
         (tanpa ? '<div class="peringatan">' + tanpa + ' SKPD belum punya email: tetap dapat pemberitahuan di aplikasi, tapi tidak dapat email. Isi kolom email di atas kalau ada (tersimpan untuk berikutnya).</div>' : '') +
         (j.kuota >= 0 ? '<div class="info">Sisa kuota email Google hari ini: <b>' + j.kuota + '</b> alamat.</div>' : '') +
-        '<button id="nKirim">Kirim pemberitahuan: ' + esc(teks) + '</button>';
+        '<button id="nKirim">Kirim ulang ke SKPD yang dicentang: ' + esc(teks) + '</button><div class="baris"><button id="nSimpanEmail" class="ke2">Simpan email saja (tanpa kirim)</button></div>';
       $('nSemua').onchange = function () { var c = this.checked; Array.prototype.forEach.call(document.querySelectorAll('.nPilih'), function (x) { x.checked = c; }); };
-      $('nKirim').onclick = function () {
+      $('nSimpanEmail').onclick = function () { Array.prototype.forEach.call(document.querySelectorAll('.nPilih'), function (x) { x.checked = false; }); kirim(true); };
+      $('nKirim').onclick = function () { kirim(false); };
+      function kirim(emailSaja) {
         var skpd = [], email = {};
         Array.prototype.forEach.call(document.querySelectorAll('.nEmail'), function (x) { var r = j.rows[Number(x.getAttribute('data-i'))]; if (x.value.trim() !== r.email) email[r.skpd] = x.value.trim(); });
         Array.prototype.forEach.call(document.querySelectorAll('.nPilih'), function (x) { if (x.checked) skpd.push(j.rows[Number(x.getAttribute('data-i'))].skpd); });
         var salahEmail = Object.keys(email).filter(function (k) { return email[k] && email[k].split(/[,;\s]+/).filter(Boolean).some(function (a) { return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a); }); });
         if (salahEmail.length) { alert('Alamat email tidak sah untuk: ' + salahEmail.join(', ')); return; }
-        if (!skpd.length) { alert('Belum ada SKPD yang dicentang.'); return; }
+        if (!skpd.length && !emailSaja) { alert('Belum ada SKPD yang dicentang.'); return; }
         jalan('Mengirim pemberitahuan ke ' + skpd.length + ' SKPD…', api('kirimPemberitahuan', { tahun:S.tahun, bulan:bln, jenis:jns, skpd:skpd, email:email })).then(function (h) {
           pesan($('nHasil'), h.gagal.length ? 'peringatan' : 'info', 'Pemberitahuan <b>' + esc(teks) + '</b> terkirim ke ' + h.aplikasi + ' SKPD di aplikasi, dan ' + h.email + ' SKPD lewat email.' +
             (h.tanpaEmail.length ? '<br>Tanpa email (hanya di aplikasi): ' + h.tanpaEmail.map(esc).join(', ') : '') +
             (h.gagal.length ? '<br><b>Email gagal:</b> ' + h.gagal.map(esc).join('; ') : '') + (h.kuota >= 0 ? '<br>Sisa kuota email hari ini: ' + h.kuota : ''));
+          if (emailSaja) pesan($('nHasil'), 'info', 'Email SKPD tersimpan. Berikutnya pemberitahuan otomatis akan ikut dikirim ke email itu.');
         });
-      };
+      }
     });
   }
   /** Pemberitahuan di atas halaman untuk SKPD (muncul saat buka aplikasi, bisa ditutup). */
@@ -691,7 +903,7 @@
     var gambar = function () {
       var r = (S.pb || []).filter(function (x) { return tutup.indexOf(x[0]) < 0; });
       kotak.innerHTML = r.length ? '<div class="peringatan" style="margin:0 0 12px"><b>Pemberitahuan dari BPKAD</b>' + r.map(function (x) {
-        return '<div style="margin-top:8px">• <b>' + esc(x[5]) + '</b> <small>(' + esc(x[1]) + ')</small><br>' + esc(x[6]) +
+        return '<div style="margin-top:8px">• <b' + (/revisi/i.test(x[5]) ? ' style="color:#b00"' : '') + '>' + esc(x[5]) + '</b> <small>(' + esc(x[1]) + ')</small><br>' + esc(x[6]) +
           ' <button class="pbGaji ke2" data-b="' + x[3] + '" data-j="' + esc(x[4]) + '" style="padding:2px 10px">Buka menu Gaji</button> <button class="pbTutup ke2" data-id="' + esc(x[0]) + '" style="padding:2px 10px">Tutup</button></div>';
       }).join('') + '</div>' : '';
       Array.prototype.forEach.call(kotak.querySelectorAll('.pbTutup'), function (b) { b.onclick = function () {
@@ -760,13 +972,22 @@
 
   /* ---------- HITUNG TPP ---------- */
   function vTpp() {
-    $('isi').innerHTML = '<div class="kartu"><h2>Hitung PPh TPP (TER digabung gaji)</h2>' +
+    $('isi').innerHTML = (isAdmin() ? '<div class="kartu"><h2>Unggah TPP banyak SKPD sekaligus (khusus BPKAD)</h2>' +
+      '<div class="baris"><label>Bulan <select id="mBln">' + opsiBulan() + '</select></label><label>Jenis <select id="mJns">' + opsi(JENIS_TPP) + '</select></label>' +
+      '<label>Cara hitung PPh <select id="mMode"><option value="FILE">Cara lama – pakai PPh dari file SKPD</option><option value="GOL">Cara lama – tarif golongan (final)</option><option value="TER">TER – digabung gaji</option></select></label>' +
+      '<label>BPJS <select id="mBpjs"><option value="FILE">Pakai angka BPJS di file SKPD</option><option value="OTO">Hitung otomatis 1%</option></select></label>' +
+      '<label>File TPP dari SKPD (boleh semua sekaligus) <input type="file" id="mFile" accept=".xlsx,.xls" multiple></label></div>' +
+      '<div class="info">Untuk file TPP yang dikirim SKPD (format MASTER: NIP, NAMA, BRUTO, BPJS, PPH 21, DIBAYARKAN). SKPD ditebak dari nama file dan bisa diganti. ' +
+      'SIPATUH <b>membetulkan NIP otomatis</b> dari data gaji: NIP rusak jadi angka (berakhiran 000), salah digit akhir, kosong, atau NIP milik orang lain (dicari dari nama, ditandai <b>mohon cek</b>). ' +
+      'Total tiap file juga dicek dengan sheet REKAP TOTAL. Unduh daftar kesalahan untuk dikirim ke SKPD. Simpan ulang SKPD yang sama = data SKPD itu diganti.</div>' +
+      '<div id="mPeta"></div><div id="mHasil"></div></div>' : '') +
+      '<div class="kartu"><h2>Hitung PPh TPP (TER digabung gaji)</h2>' +
       '<div class="baris"><label>Bulan <select id="tBln">' + opsiBulan() + '</select></label><label>Jenis <select id="tJns">' + opsi(JENIS_TPP) + '</select></label>' +
       '<label>Cara hitung PPh <select id="tMode"><option value="TER">TER – digabung gaji (+ rampung Desember)</option><option value="GOL">Cara lama – tarif golongan 0% / 5% / 15% (final)</option><option value="FILE">Cara lama – pakai PPh dari file (sudah dibayar)</option></select></label>' +
       (isAdmin() ? '<label>SKPD <select id="tSkpd"><option value="__FILE__">Sesuai kolom SKPD di file (banyak SKPD)</option></select></label>' : '') +
       '<label>BPJS (1% pegawai) <select id="tBpjs"><option value="OTO">Hitung otomatis: 1% × nilai TPP, batas upah Rp12 jt bersama gaji</option><option value="FILE">Pakai angka BPJS di file</option></select></label>' +
       '<label>Masa Desember / bulan berhenti <select id="tAkhir"><option value="RAMPUNG">Rampung (hitung setahun)</option><option value="BULANAN">Bulanan (TER biasa)</option></select></label>' +
-      '<label>File TPP <input type="file" id="tFile" accept=".xlsx,.xls,.csv"></label><button class="ke2" id="tTemplate">Unduh template TPP</button></div>' +
+      '<label>File TPP <input type="file" id="tFile" accept=".xlsx,.xls,.csv"></label><button class="ke2" id="tTemplate">Unduh template TPP (NIP & nama sudah terisi)</button></div>' +
       '<div class="info">Isi cukup <b>NIP, Nama, Nilai TPP (sebelum pajak), BPJS</b>. Format lama (BRUTO, BPJS, PPH 21, DIBAYARKAN) juga bisa: nilai TPP = BRUTO − PPH 21. ' +
       '<b>Cara TER</b>: digabung gaji, bulan <b>Desember</b> (atau bulan pegawai berhenti) otomatis dihitung <b>rampung</b>. <b>Cara lama</b>: PPh final tarif golongan, tidak ikut rampung. <b>Salah unggah?</b> Perbaiki file lalu unggah & simpan ulang bulan dan jenis yang sama: data SKPD Anda bulan itu <b>diganti seluruhnya</b>.</div><div id="tHasil"></div></div>' +
       '<div class="kartu"><h2>Cek data gaji yang dipakai menghitung pajak</h2><div class="baris">' +
@@ -775,6 +996,7 @@
       '<button id="gdBtn" class="ke2">Unduh data gaji untuk cek pajak</button></div>' +
       '<div class="info">Pajak TPP dihitung bersama gaji, jadi SIPATUH memakai golongan, status keluarga (PTKP), bruto & PPh gaji dari data gaji. Unduh file ini bila ingin mengecek data tersebut (misal status kawin/anak atau golongan salah). File ini bukan untuk SIPD.</div><div id="cgHasil"></div></div>';
     if (isAdmin()) api('daftarSkpd').then(function (j) { $('cgSkpd').innerHTML = '<option value="">Semua SKPD</option>' + opsi(j.skpd); });
+    if (isAdmin()) $('mFile').onchange = function () { var fs = Array.prototype.slice.call(this.files); if (fs.length) pilihTppMassal(fs); };
     if (isAdmin()) api('daftarSkpd').then(function (j) { $('tSkpd').innerHTML = '<option value="__FILE__">Sesuai kolom SKPD di file (banyak SKPD)</option>' + opsi(j.skpd); });
     var aturAkhir = function () { $('tAkhir').parentNode.style.display = $('tMode').value === 'TER' ? '' : 'none'; };
     $('tMode').onchange = aturAkhir; aturAkhir();
@@ -790,7 +1012,9 @@
       });
     };
     $('tTemplate').onclick = function () {
-      unduhXlsx('Template_TPP.xlsx', [{ nama:'TPP', data:[['NO','NIP','NAMA','NILAI TPP (sebelum pajak)','BPJS','PPH 21 (isi hanya untuk data lama)'], [1,'197708221997032004','CONTOH NAMA PEGAWAI',3200000,32000,'']], lebar:[5,22,32,22,12,28] }]);
+      var sk = isAdmin() ? $('tSkpd').value : S.user.NAMA_SKPD;
+      if (isAdmin() && sk === '__FILE__' && !confirm('Buat template untuk SEMUA SKPD (satu file .zip)?\n\nUntuk satu SKPD saja, pilih SKPD-nya dulu di pilihan SKPD.')) return;
+      unduhTemplateTpp(Number($('tBln').value), sk === '__FILE__' ? null : sk);
     };
     $('tFile').onchange = function () {
       var f = this.files[0]; if (!f) return;
@@ -798,21 +1022,170 @@
       var skpdPilih = isAdmin() ? $('tSkpd').value : S.user.NAMA_SKPD;
       var dataFile;
       jalan('Membaca file TPP…', bacaFile(f)).then(function (wb) {
-        dataFile = parseTpp(wb);
+        dataFile = parseTpp(wb, true);
         if (!dataFile.rows.length) throw new Error('Tidak ada baris TPP yang terbaca. Pastikan ada kolom NIP dan NILAI TPP (atau BRUTO).');
         if (mode === 'FILE' && !dataFile.adaPph) throw new Error('Cara "pakai PPh dari file" butuh kolom PPH 21 di file.');
-        return jalan('Mengambil data gaji & status pegawai…', api('getTahunan', { tahun:S.tahun, nips:dataFile.rows.map(function (r) { return r.nip; }) }));
-      }).then(function (t) {
+        dataFile.rows.forEach(function (r) { r.skpd = skpdPilih === '__FILE__' ? r.skpd : skpdPilih; });
+        return betulkanNip(dataFile.rows, bln);
+      }).then(function (h) {
+        var t = h.t;
+        h.gagal.filter(function (r) { return !/^\d{18}$/.test(r.nip); }).forEach(function (r) { dataFile.dilewati.push('Baris ' + esc(r.nama) + ' (' + esc(r.sheet || '') + '): NIP "' + esc(r.nipFile || '(kosong)') + '" salah dan pegawainya tidak ditemukan di data gaji'); });
+        dataFile.rows = dataFile.rows.filter(function (r) { return /^\d{18}$/.test(r.nip) || /^[A-Z]{2}\d+/.test(r.nip); });
+        dataFile.info = tabelPerbaikan(h.perbaikan, h.bulanGaji);
         S.hasilTpp = hitungTpp(dataFile, t, bln, jns, mode, skpdPilih, akhir, caraBpjs);
         tampilHasilTpp(bln, jns);
       }).catch(function (e) { pesan($('tHasil'), 'galat', esc(e.message)); });
     };
   }
 
+  /** Betulkan NIP baris TPP dari data SIPATUH: gaji induk bulan itu (mundur bila belum ada) + TPP bulan lalu.
+      Baris diubah langsung (r.nip, r.perbaikan). Hasil: {t (data setahun untuk hitung), perbaikan, gagal, indeks, bulanGaji}. */
+  function betulkanNip(semua, bln) {
+    var H = { perbaikan:[], gagal:[], indeks:null, bulanGaji:0, t:null };
+    function ambilGaji(m) {
+      if (m < 1) return Promise.resolve(null);
+      return api('getGaji', { tahun:S.tahun, bulan:m, jenis:'INDUK' }).then(function (j) {
+        if (!j.rows.length) return ambilGaji(m - 1);
+        H.bulanGaji = m; return indeksGaji(j.rows.map(function (r) { return { nip:String(r[1]), nama:String(r[2] || ''), skpd:String(r[4] || '') }; }));
+      });
+    }
+    return jalan('Mengambil data gaji & TPP bulan lalu…', Promise.all([ambilGaji(bln), api('getTahunan', { tahun:S.tahun, nips:semua.filter(function (r) { return r.nip; }).map(function (r) { return r.nip; }) }),
+      bln > 1 ? api('getTpp', { tahun:S.tahun, bulan:bln - 1, jenis:'TPP' }) : Promise.resolve({ rows:[] })])).then(function (x) {
+      var indeks = H.indeks = x[0], P0 = susunPegawai(x[1]);
+      if (indeks) x[2].rows.forEach(function (r) { var n = String(r[1]); if (/^\d{18}$/.test(n) && !indeks.nip[n]) { // JENIS,NIP,NAMA,SKPD,...
+        var g = { nip:n, nama:String(r[2] || ''), skpd:String(r[3] || ''), dariTpp:true }; indeks.semua.push(g); indeks.nip[n] = g;
+        (indeks.p15[n.slice(0, 15)] = indeks.p15[n.slice(0, 15)] || []).push(g); var k = kunciNama(g.nama); (indeks.nama[k] = indeks.nama[k] || []).push(g); } });
+      semua.forEach(function (r) {
+        var p = P0[r.nip], g = indeks && indeks.nip[r.nip];
+        if (g && miripNama(r.nama, g.nama) >= 0.6) return;                       // benar
+        if (!g && p && miripNama(r.nama, p.nama) >= 0.6) return;               // ada di gaji bulan lain (pensiun/berhenti): biarkan
+        var h = indeks && cariNipBenar(r.nip, r.nama, r.skpd, indeks);
+        if (h) { r.perbaikan = { lama:r.nipFile || r.nip, cara:h.cara + (h.g.dariTpp ? ' (dari TPP ' + BULAN[bln - 1] + ')' : ''), cek:h.cek, namaGaji:String(h.g.nama).trim() }; r.nip = h.nip; H.perbaikan.push(r); }
+        else if (!r.nip || !/^\d{18}$/.test(r.nip)) H.gagal.push(r);
+      });
+      var baru = H.perbaikan.map(function (r) { return r.nip; });
+      return baru.length ? jalan('Mengambil data gaji NIP yang dibetulkan…', api('getTahunan', { tahun:S.tahun, nips:baru })).then(function (t2) {
+        ['gaji', 'tpp', 'status', 'ptkp'].forEach(function (k) { x[1][k] = (x[1][k] || []).concat(t2[k] || []); }); return x[1]; }) : x[1];
+    }).then(function (t) { H.t = t; return H; });
+  }
+  function tabelPerbaikan(perbaikan, bulanGaji) {
+    return perbaikan.length ? '<h3>NIP dibetulkan otomatis dari data SIPATUH (gaji ' + (BULAN[bulanGaji] || '') + ' / TPP bulan lalu): ' + perbaikan.length + ' orang</h3><div class="tabel"><table><thead><tr><th>SKPD</th><th>Nama di file</th><th>NIP di file</th><th>NIP benar</th><th>Nama di data gaji</th><th>Keterangan</th></tr></thead><tbody>' +
+      perbaikan.map(function (r) { return '<tr' + (r.perbaikan.cek ? ' class="merah"' : '') + '><td>' + esc(r.skpd) + '</td><td>' + esc(r.nama) + '</td><td>' + esc(r.perbaikan.lama || '(kosong)') + '</td><td>' + esc(r.nip) + '</td><td>' + esc(r.perbaikan.namaGaji) + '</td><td>' + esc(r.perbaikan.cara) + (r.perbaikan.cek ? ' — <b>mohon cek</b>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<div class="info">NIP di atas sudah diganti dengan NIP yang benar dan ikut disimpan. Betulkan juga di file SKPD agar bulan depan tidak salah lagi.</div>' : '';
+  }
+
+  /* ---------- TEMPLATE TPP PER SKPD: NIP & nama dari data SIPATUH ----------
+     Isi: pegawai TPP bulan lalu (urutan & angka bulan lalu, SKPD tinggal ubah angkanya) + pegawai baru di gaji induk SKPD itu.
+     Bentuk sama dengan file TPP SKPD (sheet PNS & P3K, kolom NIP, NAMA, BRUTO, BPJS, PPH 21, DIBAYARKAN), NIP berupa teks. */
+  function unduhTemplateTpp(bln, skpdSatu) {
+    var prev = bln > 1 ? bln - 1 : 0, bulanGaji = 0;
+    function ambilGaji(m) {
+      if (m < 1) return Promise.resolve([]);
+      return api('getGaji', { tahun:S.tahun, bulan:m, jenis:'INDUK', milikSaja:true, skpd:isAdmin() ? (skpdSatu || undefined) : undefined }).then(function (j) { if (!j.rows.length) return ambilGaji(m - 1); bulanGaji = m; return j.rows; });
+    }
+    jalan('Menyiapkan template…', Promise.all([muatExcelJS(), ambilGaji(bln),
+      prev ? api('getTpp', { tahun:S.tahun, bulan:prev, jenis:'TPP', skpd:isAdmin() ? (skpdSatu || undefined) : undefined }) : Promise.resolve({ rows:[] }),
+      isAdmin() && !skpdSatu ? api('daftarSkpd') : Promise.resolve({ skpd:[skpdSatu || S.user.NAMA_SKPD] })])).then(function (x) {
+      var Ex = x[0], gaji = x[1], tpp = x[2].rows, daftar = x[3].skpd, per = {};
+      daftar.forEach(function (sk) { per[sk] = { tpp:[], gaji:{}, ada:{} }; });
+      gaji.forEach(function (r) { var sk = String(r[4]), asn = String(r[12] || H.asnDariNip(r[1])); if (per[sk] && (asn === 'PNS' || asn === 'P3K')) per[sk].gaji[String(r[1])] = { nip:String(r[1]), nama:String(r[2] || '').trim(), asn:asn }; });
+      tpp.forEach(function (r) { var sk = String(r[3]); if (per[sk] && !per[sk].ada[String(r[1])]) { per[sk].ada[String(r[1])] = true; per[sk].tpp.push(r); } }); // JENIS,NIP,NAMA,SKPD,NILAI,BPJS,PPH,BRUTO,METODE,KAT,STATUS,ASN
+      var berkas = [];
+      return daftar.reduce(function (pr, sk) { return pr.then(function () {
+        var d = per[sk], wb = new Ex.Workbook(), isi = { PNS:[], P3K:[] };
+        d.tpp.forEach(function (r) { var nip = String(r[1]), g = d.gaji[nip], asn = String(r[11] || H.asnDariNip(nip)) === 'P3K' ? 'P3K' : 'PNS', pph = Number(r[6]) || 0, bruto = (Number(r[4]) || 0) + pph;
+          isi[asn].push([nip, String(r[2] || ''), bruto, Number(r[5]) || 0, pph, g || !bulanGaji ? '' : 'Tidak ada di gaji ' + BULAN[bulanGaji] + ' SKPD ini (pensiun/pindah?). Hapus baris bila tidak dapat TPP.']); });
+        Object.keys(d.gaji).sort(function (a, b) { return d.gaji[a].nama.localeCompare(d.gaji[b].nama); }).forEach(function (nip) { if (d.ada[nip]) return; var g = d.gaji[nip];
+          isi[g.asn].push([nip, g.nama, 0, 0, 0, 'BARU: ada di gaji ' + BULAN[bulanGaji] + ', belum ada di TPP ' + (BULAN[prev] || '') + '. Isi angkanya atau hapus baris.']); });
+        ['PNS', 'P3K'].forEach(function (k) {
+          var ws = wb.addWorksheet(k, { views:[{ state:'frozen', ySplit:3 }] });
+          ws.getCell('A1').value = 'TPP ' + k + ' ' + sk + ' BULAN ' + BULAN[bln] + ' ' + S.tahun; ws.getCell('A1').font = { bold:true, size:12 };
+          ws.getCell('A2').value = 'Nomor induk & nama diambil dari data SIPATUH: jangan diubah. Ubah hanya kolom BRUTO, BPJS, PPH 21. Hapus baris pegawai yang tidak dapat TPP.'; ws.getCell('A2').font = { italic:true, size:9, color:{ argb:'FF666666' } };
+          var h = ws.getRow(3); ['NO', 'NIP', 'NAMA', 'BRUTO (Rp)', 'BPJS (Rp)', 'PPH 21 (Rp)', 'DIBAYARKAN (Rp)', 'KETERANGAN'].forEach(function (t, i) { var c = h.getCell(i + 1); c.value = t; c.font = { bold:true, color:{ argb:'FFFFFFFF' } }; c.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:'FF1F6E43' } }; c.alignment = { horizontal:'center', vertical:'middle', wrapText:true }; });
+          isi[k].forEach(function (v, i) { var n = i + 4, r = ws.getRow(n);
+            r.getCell(1).value = i + 1; r.getCell(2).value = v[0]; r.getCell(2).numFmt = '@'; r.getCell(3).value = v[1];
+            r.getCell(4).value = v[2]; r.getCell(5).value = v[3]; r.getCell(6).value = v[4];
+            r.getCell(7).value = { formula:'D' + n + '-E' + n + '-F' + n, result:v[2] - v[3] - v[4] }; r.getCell(8).value = v[5] || null;
+            for (var c = 4; c <= 7; c++) r.getCell(c).numFmt = '#,##0';
+            if (v[5]) r.getCell(8).font = { color:{ argb:'FFB00000' } }; });
+          [6, 22, 34, 16, 14, 14, 18, 60].forEach(function (w, i) { ws.getColumn(i + 1).width = w; });
+        });
+        return wb.xlsx.writeBuffer().then(function (buf) { berkas.push({ nama:'TPP_' + sk.replace(/[^A-Za-z0-9&]+/g, '_') + '_' + BULAN[bln] + '_' + S.tahun + '.xlsx', data:buf, n:isi.PNS.length + isi.P3K.length }); });
+      }); }, Promise.resolve()).then(function () {
+        if (berkas.length === 1) simpanBlob(new Blob([berkas[0].data], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), berkas[0].nama);
+        else return unduhZip(berkas, 'Template_TPP_semua_SKPD_' + BULAN[bln] + '_' + S.tahun + '.zip');
+      }).then(function () {
+        pesan($('tHasil'), 'info', 'Template TPP ' + BULAN[bln] + ' terunduh (' + berkas.length + ' SKPD, ' + rp(berkas.reduce(function (a, b) { return a + b.n; }, 0)) + ' pegawai). ' +
+          'Isinya pegawai TPP ' + (BULAN[prev] || 'bulan lalu') + ' beserta angkanya, ditambah pegawai baru di gaji ' + (BULAN[bulanGaji] || '') + '. Baris dengan keterangan merah perlu dicek SKPD.' +
+          (!tpp.length ? ' <b>TPP bulan lalu belum ada di SIPATUH</b>, jadi template diisi dari data gaji saja (angka 0).' : '') + (!bulanGaji ? ' <b>Data gaji belum ada.</b>' : ''));
+      });
+    }).catch(function (e) { pesan($('tHasil'), 'galat', esc(e.message)); });
+  }
+
+  /* ---------- UNGGAH TPP BANYAK SKPD (BPKAD) ---------- */
+  function pilihTppMassal(files) {
+    $('mHasil').innerHTML = '';
+    jalan('Menyiapkan…', Promise.all([muatSkrip('tpp-core.js', 'TPP'), api('daftarSkpd')])).then(function (x) {
+      var daftar = x[1].skpd, T = window.TPP;
+      var tebak = files.map(function (f) { var l = T.labelFor(f.name.replace(/\.[^.]+$/, '')); return daftar.indexOf(l) >= 0 ? l : ''; });
+      var pakai = {}; tebak.forEach(function (l) { if (l) pakai[l] = (pakai[l] || 0) + 1; });
+      var belum = daftar.filter(function (d) { return !pakai[d]; });
+      $('mPeta').innerHTML = '<h3>' + files.length + ' file dipilih</h3><div class="tabel"><table><thead><tr><th>File</th><th>SKPD</th></tr></thead><tbody>' +
+        files.map(function (f, i) { return '<tr><td>' + esc(f.name) + '</td><td><select class="mSkpd" data-i="' + i + '"><option value="">— pilih SKPD —</option>' + opsi(daftar, tebak[i]) + '</select>' +
+          (pakai[tebak[i]] > 1 ? ' <b style="color:#b00">dobel</b>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        (belum.length ? '<div class="peringatan"><b>' + belum.length + ' SKPD tidak ada filenya:</b> ' + belum.map(esc).join(', ') + '. Data SKPD ini di SIPATUH (kalau sudah ada) tidak berubah.</div>' : '') +
+        '<div class="baris"><button id="mProses">Baca, betulkan NIP & hitung</button></div>';
+      $('mProses').onclick = function () {
+        var skpd = Array.prototype.map.call(document.querySelectorAll('.mSkpd'), function (s) { return s.value; });
+        if (skpd.some(function (v) { return !v; })) return alert('Masih ada file yang belum dipilih SKPD-nya.');
+        var dob = skpd.filter(function (v, i) { return skpd.indexOf(v) !== i; }); if (dob.length) return alert('Satu SKPD hanya boleh satu file. Dobel: ' + dob.join(', '));
+        prosesTppMassal(files, skpd);
+      };
+    }).catch(function (e) { pesan($('mHasil'), 'galat', esc(e.message)); });
+  }
+
+  function prosesTppMassal(files, skpdFile) {
+    var bln = Number($('mBln').value), jns = $('mJns').value, mode = $('mMode').value, caraBpjs = $('mBpjs').value;
+    var perFile = [], semua = [], perbaikan = [], gagal = [], indeks = null, bulanGaji = 0;
+    var bacaSemua = files.reduce(function (pr, f, i) { return pr.then(function () { return bacaFile(f).then(function (wb) {
+      var d = parseTpp(wb, true), sk = skpdFile[i], rek = bacaRekapSkpd(wb), t = { file:f.name, skpd:sk, n:d.rows.length, pns:0, p3k:0, bruto:0, bpjs:0, pph:0, bayar:0, rekap:rek };
+      d.rows.forEach(function (r) { r.skpd = sk; r.file = f.name; var br = r.nilai + r.pphFile; t.bruto += br; t.bpjs += r.bpjs; t.pph += r.pphFile; t.bayar += br - r.bpjs - r.pphFile;
+        if (/P3K|PPPK/i.test(r.sheet || '')) t.p3k++; else t.pns++; semua.push(r); });
+      t.cek = !rek ? 'TIDAK ADA REKAP' : (Math.abs(rek.bruto - t.bruto) < 1 && Math.abs(rek.bpjs - t.bpjs) < 1 && Math.abs(rek.pph - t.pph) < 1 && Math.abs(rek.bayar - t.bayar) < 1) ? 'BENAR' :
+        'BEDA: ' + ['bruto', 'bpjs', 'pph', 'bayar'].filter(function (k) { return Math.abs(rek[k] - t[k]) >= 1; }).map(function (k) { return ({ bruto:'Bruto', bpjs:'BPJS', pph:'PPh', bayar:'Dibayarkan' })[k] + ' rekap ' + rp(rek[k]) + ' vs rincian ' + rp(t[k]); }).join('; ');
+      perFile.push(t);
+    }); }); }, Promise.resolve());
+    var H0;
+    jalan('Membaca ' + files.length + ' file…', bacaSemua).then(function () { return betulkanNip(semua, bln); }).then(function (h) {
+      H0 = h; perbaikan = h.perbaikan; gagal = h.gagal; indeks = h.indeks; bulanGaji = h.bulanGaji; var t = h.t;
+      var dipakai = semua.filter(function (r) { return /^\d{18}$/.test(r.nip); });
+      var dilewati = gagal.filter(function (r) { return !/^\d{18}$/.test(r.nip); }).map(function (r) { return esc(r.skpd) + ': ' + esc(r.nama) + ' (NIP di file "' + esc(r.nipFile || '') + '") tidak ditemukan di data gaji, tidak ikut disimpan'; });
+      var html = '<h3>Cek file per SKPD (' + perFile.length + ' file)</h3><div class="tabel"><table><thead><tr><th>SKPD</th><th>File</th><th>PNS</th><th>P3K</th><th>Bruto</th><th>Dibayarkan</th><th>Cek REKAP TOTAL</th></tr></thead><tbody>' +
+        perFile.map(function (f) { return '<tr' + (/^BEDA/.test(f.cek) ? ' class="merah"' : '') + '><td>' + esc(f.skpd) + '</td><td>' + esc(f.file) + '</td><td class="n">' + rp(f.pns) + '</td><td class="n">' + rp(f.p3k) + '</td><td class="n">' + rp(f.bruto) + '</td><td class="n">' + rp(f.bayar) + '</td><td>' + esc(f.cek) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        (indeks ? '' : '<div class="galat">Data gaji tahun ' + S.tahun + ' belum ada, jadi NIP tidak bisa dibetulkan otomatis. Unggah gaji induk dulu.</div>') +
+        tabelPerbaikan(perbaikan, bulanGaji) +
+        '<div class="baris"><button class="ke2" id="mLapor">Unduh daftar kesalahan per SKPD (untuk dikirim ke SKPD)</button></div>';
+      var lapor = function () {
+        var a = [['NO','SKPD','FILE','NAMA DI FILE','NIP DI FILE','NIP BENAR (DATA GAJI)','NAMA DI DATA GAJI','KESALAHAN','YANG PERLU DILAKUKAN SKPD']], no = 0;
+        perbaikan.forEach(function (r) { a.push([++no, r.skpd, r.file, r.nama, r.perbaikan.lama || '', r.nip, r.perbaikan.namaGaji, r.perbaikan.cara + (r.perbaikan.cek ? ' (dicocokkan dari nama, mohon cek)' : ''),
+          /000/.test(r.perbaikan.cara) ? 'Ketik NIP sebagai teks (jangan angka) agar digit akhir tidak hilang' : 'Pakai NIP yang benar sesuai data gaji']); });
+        gagal.forEach(function (r) { a.push([++no, r.skpd, r.file, r.nama, r.nipFile || r.nip || '', '', '', 'NIP tidak ditemukan di data gaji dan nama tidak cocok', 'Periksa NIP dan nama pegawai']); });
+        var b = [['NO','SKPD','FILE','PNS','P3K','BRUTO RINCIAN','DIBAYARKAN RINCIAN','BRUTO REKAP','DIBAYARKAN REKAP','CEK']];
+        perFile.forEach(function (f, i) { b.push([i + 1, f.skpd, f.file, f.pns, f.p3k, f.bruto, f.bayar, f.rekap ? f.rekap.bruto : '', f.rekap ? f.rekap.bayar : '', f.cek]); });
+        return [{ nama:'NIP SALAH', data:a, lebar:[5,28,34,28,22,22,28,46,50] }, { nama:'CEK REKAP TOTAL', data:b, lebar:[5,28,34,6,6,16,16,16,16,60] }];
+      };
+      S.hasilTpp = hitungTpp({ rows:dipakai, dilewati:dilewati, el:'mHasil', massal:{ html:html, lapor:lapor, jmlSkpd:perFile.length } }, t, bln, jns, mode, '__FILE__', 'BULANAN', caraBpjs);
+      tampilHasilTpp(bln, jns);
+    }).catch(function (e) { pesan($('mHasil'), 'galat', esc(e.message)); });
+  }
+
   function hitungTpp(dataFile, t, bln, jns, mode, skpdPilih, akhir, caraBpjs) {
     var P = susunPegawai(t), hitungNip = {};
-    dataFile.rows.forEach(function (r) { hitungNip[r.nip] = (hitungNip[r.nip] || 0) + 1; });
-    function kunciNama(s) { return String(s || '').toUpperCase().replace(/,.*$/, '').replace(/\b(H|HJ|DR|DRS|IR|S|M|A|ST|SE|SH|SPD|SKM|SKEP|AMD|AM|SKOM|SIP|SSOS|MM|MPD|MSI|MH|NS)\b\.?/g, '').replace(/[^A-Z]/g, ''); }
+    var diajukan = {}; // NIP -> SKPD lain yang mengajukan TPP jenis & bulan sama (data tersimpan + file ini)
+    (t.tpp || []).forEach(function (x) { if (Number(x[0]) === bln && String(x[1]) === jns) (diajukan[String(x[2])] = diajukan[String(x[2])] || {})[String(x[4])] = true; });
+    dataFile.rows.forEach(function (r) { var sk = skpdPilih === '__FILE__' ? r.skpd : skpdPilih; if (sk) (diajukan[r.nip] = diajukan[r.nip] || {})[sk] = true; });
+    var kunciGanda = function (r) { return r.nip + '|' + (skpdPilih === '__FILE__' ? r.skpd : ''); }; // double job di SKPD lain boleh
+    dataFile.rows.forEach(function (r) { hitungNip[kunciGanda(r)] = (hitungNip[kunciGanda(r)] || 0) + 1; });
     var hasil = dataFile.rows.map(function (r) {
       var p = P[r.nip] || { nip:r.nip, nama:r.nama, asn:H.asnDariNip(r.nip), bulan:{}, status:'TK/0', statusOto:'TK/0', berhenti:null };
       var b = p.bulan[bln] || {};
@@ -827,12 +1200,15 @@
         else if (r.nilai > sisaBatas) o.catatan.push('BPJS kena batas Rp12 jt (dasar gaji ' + rp(dasarGaji) + ')');
         if (r.bpjs && Math.abs(r.bpjs - o.bpjs) > 1) o.catatan.push('BPJS di file ' + rp(r.bpjs) + ', hitungan ' + rp(o.bpjs));
       }
-      if (!P[r.nip]) o.catatan.push('NIP TIDAK DITEMUKAN di data gaji tahun ini (cek salah ketik)');
-      else if (!b.adaInduk) o.catatan.push('Gaji bulan ini tidak ditemukan');
-      if (hitungNip[r.nip] > 1) o.catatan.push('NIP GANDA di file (' + hitungNip[r.nip] + ' baris)');
+      if (r.perbaikan) o.catatan.push('NIP DIPERBAIKI dari ' + (r.perbaikan.lama || '(kosong)') + ': ' + r.perbaikan.cara + (r.perbaikan.cek ? ' — mohon cek' : ''));
+      if (!P[r.nip]) o.catatan.push(/000$/.test(r.nip) ? 'NIP TIDAK DITEMUKAN di data gaji: NIP berakhiran 000, kemungkinan rusak karena tersimpan sebagai angka di Excel (ketik ulang NIP sebagai teks)' : 'NIP TIDAK DITEMUKAN di data gaji tahun ini (cek salah ketik)');
+      else if (!b.adaInduk) { var akhirG = 0; Object.keys(p.bulan).forEach(function (m) { if (p.bulan[m].adaInduk && Number(m) > akhirG) akhirG = Number(m); });
+        o.catatan.push(!P._bulanAdaGaji[bln] ? 'Gaji ' + BULAN[bln] + ' belum diunggah BPKAD' : 'Gaji bulan ini tidak ditemukan' + (akhirG && akhirG < bln ? ' (gaji terakhir ' + BULAN[akhirG] + ': pensiun/berhenti?)' : '')); }
+      var lainSkpd = Object.keys(diajukan[r.nip] || {}).filter(function (x) { return x && x !== skpd; });
+      if (lainSkpd.length) o.catatan.push('JUGA DIAJUKAN oleh ' + lainSkpd.join(', ') + ' bulan ini: boleh bila Plt/double job atau kurang bayar TPP di SKPD lama; kalau pindah biasa hanya satu SKPD (mohon cek)');
+      if (hitungNip[kunciGanda(r)] > 1) o.catatan.push('NIP GANDA di file (' + hitungNip[kunciGanda(r)] + ' baris)');
       if (P[r.nip] && r.nama && p.nama) {
-        var a1 = kunciNama(r.nama), a2 = kunciNama(p.nama);
-        if (a1 && a2 && a1.indexOf(a2.slice(0, 5)) < 0 && a2.indexOf(a1.slice(0, 5)) < 0) o.catatan.push('NAMA BEDA dengan data gaji: ' + p.nama);
+        if (miripNama(r.nama, p.nama) < 0.6) o.catatan.push('NAMA BEDA dengan data gaji: NIP ini milik ' + p.nama);
       }
       var lainNilai = 0, lainPph = 0;
       Object.keys(b.tppPerJenis || {}).forEach(function (j) { if (j !== jns) { lainNilai += b.tppPerJenis[j].nilai; lainPph += b.tppPerJenis[j].pph; } });
@@ -876,28 +1252,31 @@
       o._fatal = o.catatan.some(function (c) { return /TIDAK DITEMUKAN|GANDA|NAMA BEDA/.test(c); });
       return o;
     });
-    return { bln:bln, jns:jns, mode:mode, rows:hasil, skpdPilih:skpdPilih, dilewati:dataFile.dilewati || [] };
+    return { bln:bln, jns:jns, mode:mode, rows:hasil, skpdPilih:skpdPilih, dilewati:dataFile.dilewati || [], el:dataFile.el, massal:dataFile.massal, info:dataFile.info || '' };
   }
 
   function tampilHasilTpp(bln, jns) {
     var R = S.hasilTpp, rows = R.rows, tot = { nilai:0, pph:0, bruto:0, bpjs:0, bayar:0 }, masalah = 0;
     rows.forEach(function (r) { tot.nilai += r.nilai; tot.pph += r.pph || 0; tot.bruto += r.brutoTpp; tot.bpjs += r.bpjs; tot.bayar += r.dibayar; if (r._merah) masalah++; });
-    var el = $('tHasil');
-    el.innerHTML = '<div class="ringkas"><div>Pegawai<b>' + rp(rows.length) + '</b></div><div>Nilai TPP<b>' + rp(tot.nilai) + '</b></div><div>PPh TPP (' + ({ TER:'TER', GOL:'tarif golongan', FILE:'dari file' })[R.mode] + ')<b>' + rp(tot.pph) + '</b></div>' +
+    var el = $(R.el || 'tHasil'); ['tHasil', 'mHasil'].forEach(function (x) { if (x !== (R.el || 'tHasil') && $(x)) $(x).innerHTML = ''; });
+    el.innerHTML = (R.massal ? R.massal.html : R.info) + '<div class="ringkas"><div>Pegawai<b>' + rp(rows.length) + '</b></div><div>Nilai TPP<b>' + rp(tot.nilai) + '</b></div><div>PPh TPP (' + ({ TER:'TER', GOL:'tarif golongan', FILE:'dari file' })[R.mode] + ')<b>' + rp(tot.pph) + '</b></div>' +
       '<div>Bruto TPP<b>' + rp(tot.bruto) + '</b></div><div>BPJS<b>' + rp(tot.bpjs) + '</b></div><div>Dibayarkan<b>' + rp(tot.bayar) + '</b></div></div>' +
       (masalah ? '<div class="peringatan">' + masalah + ' baris perlu dicek (warna merah, lihat kolom Keterangan). Ketik <b>TIDAK DITEMUKAN</b>, <b>GANDA</b> atau <b>NAMA BEDA</b> di kotak cari untuk menyaring.</div>' : '') +
-      (R.dilewati.length ? '<div class="galat"><b>' + R.dilewati.length + ' baris tidak dibaca</b> karena NIP tidak 18 angka:<br>' + R.dilewati.slice(0, 20).join('<br>') + (R.dilewati.length > 20 ? '<br>…' : '') + '</div>' : '') +
+      ((rows.some(function (r) { return r._fatal; }) || R.dilewati.length) && !isAdmin() ? '<div class="galat"><b>Data belum bisa disimpan</b> sampai NIP yang bermasalah diperbaiki (lihat baris merah dan daftar di bawah). Nama yang hanya beda ejaan atau gelar tidak menghalangi.</div>' : '') +
+      (R.dilewati.length ? '<div class="galat"><b>' + R.dilewati.length + ' baris tidak dibaca</b> karena NIP kosong atau tidak 18 angka:<br>' + R.dilewati.slice(0, 20).join('<br>') + (R.dilewati.length > 20 ? '<br>…' : '') + '</div>' : '') +
       '<div class="baris"><button id="tSimpan">Simpan ke database: ' + BULAN[bln] + ' ' + S.tahun + ' – ' + jns + '</button><button class="ke2" id="tUnduh">Unduh hasil Excel</button></div><div id="tTabel"></div>';
     tabel($('tTabel'), [['nip','NIP'],['nama','Nama'],['skpd','SKPD'],['gol','Gol'],['status','PTKP'],['kategori','TER'],['brutoGaji','Bruto gaji','n'],['nilai','Nilai TPP','n'],['tarifTeks','Tarif'],['pphGaji','PPh gaji','n'],['pph','PPh TPP','n'],['brutoTpp','Bruto TPP','n'],['bpjs','BPJS','n'],['dibayar','Dibayarkan','n'],['ket','Keterangan']], rows);
     $('tSimpan').onclick = function () {
       if (R.skpdPilih === '__FILE__' && rows.some(function (r) { return !r.skpd; })) return alert('Ada baris tanpa SKPD di file. Isi kolom SKPD atau pilih satu SKPD.');
       var fatal = rows.filter(function (r) { return r._fatal; }).length;
+      if ((fatal || R.dilewati.length) && !isAdmin()) return alert('Belum bisa disimpan: masih ada ' + fatal + ' baris NIP bermasalah (tidak ditemukan / ganda / nama beda)' + (R.dilewati.length ? ' dan ' + R.dilewati.length + ' baris NIP kosong / tidak 18 angka' : '') + '.\n\nKetik "TIDAK DITEMUKAN", "GANDA" atau "NAMA BEDA" di kotak cari untuk melihat barisnya. Perbaiki NIP di file, lalu unggah ulang.\n\nKalau pegawainya memang baru dan belum ada di data gaji, hubungi BPKAD.');
       if ((fatal || R.dilewati.length) && !confirm('Masih ada ' + fatal + ' baris NIP bermasalah (tidak ditemukan / ganda / nama beda)' + (R.dilewati.length ? ' dan ' + R.dilewati.length + ' baris tidak terbaca' : '') + '.\n\nSebaiknya perbaiki file lalu unggah ulang.\nTetap simpan sekarang?')) return;
       var kirim = rows.map(function (r) { return [r.nip, r.nama, r.skpd, r.nilai, r.bpjs, r.pph || 0, r.brutoTpp, r.metode, r.kategori, r.status, r.asn]; });
       var data = { tahun:S.tahun, bulan:R.bln, jenis:R.jns, rows:kirim };
       if (isAdmin()) { if (R.skpdPilih === '__FILE__') data.bulk = true; else data.skpd = R.skpdPilih; }
-      jalan('Menyimpan…', api('saveTpp', data)).then(function (j) { alert('Tersimpan: ' + rp(j.jumlah) + ' pegawai (' + j.kode + ').'); });
+      jalan('Menyimpan…', api('saveTpp', data)).then(function (j) { alert('Tersimpan: ' + rp(j.jumlah) + ' pegawai (' + j.kode + ')' + (R.massal ? ' dari ' + R.massal.jmlSkpd + ' SKPD. Data SKPD lain yang tidak ada di unggahan ini tidak berubah.' : '.')); });
     };
+    if (R.massal) $('mLapor').onclick = function () { unduhXlsx('Kesalahan_File_TPP_SKPD_' + S.tahun + '_' + ('0' + R.bln).slice(-2) + '.xlsx', R.massal.lapor()); };
     $('tUnduh').onclick = function () {
       var d = [['NO','NIP','NAMA','SKPD','ASN','STATUS PTKP','KATEGORI TER','BRUTO GAJI','NILAI TPP','TARIF','PPH GAJI','PPH TPP','BRUTO TPP','BPJS','DIBAYARKAN','CARA','KETERANGAN']];
       rows.forEach(function (r, i) { d.push([i + 1, r.nip, r.nama, r.skpd, r.asn, r.status, r.kategori, r.brutoGaji, r.nilai, r.tarif === undefined ? '' : r.tarif, r.pphGaji, r.pph, r.brutoTpp, r.bpjs, r.dibayar, r.metode, r.ket]); });
@@ -1019,6 +1398,13 @@
         unduhXlsx('Status_Unggahan_TPP_' + akhiran() + '.xlsx', [{ nama:'SKPD', data:d, lebar:[5,40,26,16] }]);
       });
     };
+  }
+
+  /* ---------- LAPORAN TPP (khusus BPKAD): gabungan, Data TPP, pencocokan gaji SIPD, format upload ---------- */
+  function vLaporan() {
+    $('aksiHal').innerHTML = '<button class="ke2 kecil" id="lapTab">Buka di tab baru</button>';
+    $('lapTab').onclick = function () { window.open('laporan-tpp.html?tahun=' + S.tahun, '_blank'); };
+    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 150px);min-height:600px;border:1px solid #dde3ea;border-radius:12px;background:#f4f6f9"></iframe>';
   }
 
   /* ---------- ADMIN ---------- */
