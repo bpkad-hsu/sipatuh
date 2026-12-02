@@ -183,6 +183,7 @@
     $('tab').querySelectorAll('button').forEach(function (b) { b.onclick = function () { S.tab = b.dataset.t; document.body.classList.remove('menu-buka'); tampil(); }; });
     if (!judul[S.tab]) S.tab = 'dasbor';
     $('judulHal').textContent = judul[S.tab]; $('aksiHal').innerHTML = '';
+    tampilPemberitahuan();
     ({ dasbor:vDasbor, gaji:vGaji, tpp:vTpp, rampung:vRampung, pegawai:vPegawai, unduh:vUnduh, admin:vAdmin })[S.tab]();
   }
 
@@ -440,29 +441,48 @@
       '<label>Bulan <select id="gdBln">' + opsiBulan() + '</select></label><label>Jenis <select id="gdJns">' + opsi(JENIS_GAJI) + '</select></label>' +
       (isAdmin() ? '<label>SKPD <select id="gdSkpd"><option value="">Semua SKPD</option></select></label>' : '') +
       '</div><div class="baris"><button id="gpBtn">Unduh semua (1 ZIP): gaji + rekap bersih + potongan IWP</button><button id="gsBtn" class="ke2">Unduh gaji SIMGAJI saja (untuk SIPD)</button></div><div id="gsHasil"></div></div>';
+    if (isAdmin()) h += '<div class="kartu"><h2>Unggah dokumen PDF untuk SKPD (khusus BPKAD)</h2>' +
+      '<div class="baris"><label>Bulan <select id="dBln">' + opsiBulan() + '</select></label><label>Jenis <select id="dJns">' + opsi(JENIS_GAJI, 'TERUSAN') + '</select></label>' +
+      '<label>File PDF (boleh beberapa sekaligus) <input type="file" id="dFile" accept=".pdf,application/pdf" multiple></label></div>' +
+      '<div class="info">Contoh: daftar gaji terusan / susulan dan rekapnya (kulit). PDF disimpan <b>apa adanya</b>, SKPD mengunduh file yang sama persis. SKPD dibaca otomatis dari isi PDF (nama satker di kop daftar gaji); periksa dan ganti kalau salah. Tiap SKPD hanya bisa melihat PDF miliknya. Catatan: PDF ini hanya untuk dibagikan, angka pajaknya tetap dari file Excel yang diunggah di kartu atas.</div><div id="dHasil"></div></div>';
+    h += '<div class="kartu"><h2>Dokumen PDF dari BPKAD (' + S.tahun + ')</h2><div id="dDaftar">Memuat…</div></div>';
+    if (isAdmin()) h += '<div class="kartu"><h2>Kirim pemberitahuan ke SKPD (khusus BPKAD)</h2>' +
+      '<div class="baris"><label>Bulan <select id="nBln">' + opsiBulan() + '</select></label><label>Jenis <select id="nJns">' + opsi(JENIS_GAJI) + '</select></label><button id="nCek">Lihat SKPD penerima</button></div>' +
+      '<div class="info">Kirim setelah <b>semua</b> file bulan & jenis ini selesai diunggah (gaji Excel dan/atau PDF). Penerima otomatis hanya SKPD yang punya data di bulan & jenis itu: gaji induk/13/THR ke semua SKPD, susulan/rapel/terusan hanya ke SKPD yang ada. Pemberitahuan muncul di SIPATUH saat SKPD membuka aplikasi, dan dikirim ke email SKPD kalau alamatnya diisi.</div><div id="nHasil"></div></div>';
     h += '<div class="kartu"><h2>Rekap bersih & potongan IWP (semua SKPD)</h2><div class="baris">' +
       '<label>Bulan <select id="grBln">' + opsiBulan() + '</select></label><label>Jenis <select id="grJns">' + opsi(JENIS_GAJI) + '</select></label></div>' +
       '<div class="baris"><button class="grB">Unduh rekap bersih</button><button class="grB" data-iwp="1">Unduh potongan IWP</button></div>' +
       '<div class="info">Sekali klik terunduh 1 file ZIP berisi file PNS dan P3K' + (lihatPejabat() ? ' serta Pejabat Negara' : '') + ' (terpisah), rekap seluruh SKPD untuk lampiran. Seperti di SIMGAJI, rekap PNS sudah termasuk Pejabat Negara (Bupati/Wabup).</div><div id="grPesan"></div></div>';
     $('isi').innerHTML = h;
+    muatDokumen();
     if (isAdmin()) {
-      api('daftarSkpd').then(function (j) { $('gdSkpd').innerHTML = '<option value="">Semua SKPD</option>' + opsi(j.skpd); });
+      api('daftarSkpd').then(function (j) { $('gdSkpd').innerHTML = '<option value="">Semua SKPD</option>' + opsi(j.skpd); skpdDok = j.skpd; });
+      $('dFile').onchange = function () { pilihDokumen(Array.prototype.slice.call(this.files)); };
+      $('nCek').onclick = cekPemberitahuan;
       $('gFile').onchange = function () {
         var files = Array.prototype.slice.call(this.files); if (!files.length) return;
         jalan('Membaca file…', Promise.all(files.map(bacaFile))).then(function (wbs) {
           var rows = [], rusak = 0, mentah = { kolom:null, rows:[] }, isiBank = 0;
-          wbs.forEach(function (wb) { var x = parseGaji(wb); rows = rows.concat(x.rows); rusak += x.nipAngka;
+          var salahFile = [];
+          wbs.forEach(function (wb, i) { var x = parseGaji(wb); rows = rows.concat(x.rows); rusak += x.nipAngka;
+            var nmF = files[i].name.toUpperCase(), isi = {}; x.rows.forEach(function (r) { isi[r[11]] = true; });
+            var harap = /P3K|PPPK/.test(nmF) ? 'P3K' : /PEJABAT/.test(nmF) ? 'PEJABAT' : /PNS/.test(nmF) ? 'PNS' : '';
+            if (harap && x.rows.length && !isi[harap]) salahFile.push(esc(files[i].name) + ' berisi ' + Object.keys(isi).join('/') + ', bukan ' + harap);
             var m = mentahGaji(wb); if (!mentah.kolom) mentah.kolom = m.kolom; mentah.rows = mentah.rows.concat(m.rows); isiBank += m.isiBank; });
+          var hitNip = {}, ganda = 0; rows.forEach(function (r) { if (hitNip[r[0]]) ganda++; hitNip[r[0]] = 1; });
           var cnt = {}, br = 0, pp = 0; rows.forEach(function (r) { cnt[r[11]] = (cnt[r[11]] || 0) + 1; br += r[7]; pp += r[8]; });
           var el = $('gHasil');
           el.innerHTML = '<div class="ringkas"><div>Pegawai<b>' + rp(rows.length) + '</b></div>' + Object.keys(cnt).map(function (k) { return '<div>' + k + '<b>' + rp(cnt[k]) + '</b></div>'; }).join('') +
             '<div>Total bruto (tanpa tunj. PPh)<b>' + rp(br) + '</b></div><div>Total PPh gaji<b>' + rp(pp) + '</b></div></div>' +
             (isiBank ? '<div class="info">' + rp(isiBank) + ' pegawai dengan Kode/Nama Bank kosong diisi ' + BANK_KODE + ' / ' + BANK_NAMA + ' (untuk file SIMGAJI yang diunduh SKPD).</div>' : '') +
             (rusak ? '<div class="galat">' + rusak + ' NIP terbaca sebagai angka (digit bisa rusak). Simpan ulang file dengan kolom NIP berformat teks.</div>' : '') +
-            '<button id="gKirim">Simpan ke database: ' + BULAN[$('gBln').value] + ' ' + S.tahun + ' – ' + $('gJns').selectedOptions[0].text + '</button>';
+            (rows.length && !ganda && !salahFile.length && $('gJns').value === 'INDUK' && (!cnt.PNS || !cnt.P3K) ? '<div class="peringatan">Di file yang dipilih tidak ada pegawai <b>' + (!cnt.PNS ? 'PNS' : 'P3K') + '</b>. Gaji induk biasanya berisi PNS dan P3K: pastikan file ' + (!cnt.PNS ? 'PNS' : 'P3K') + ' ikut dipilih (atau sudah diunggah sebelumnya).</div>' : '') +
+            (!rows.length ? '<div class="galat"><b>File kosong:</b> tidak ada data pegawai di file yang dipilih (hanya judul kolom). Tarik ulang dari SIMGAJI dan pastikan bulan & jenis gajinya benar.</div>' : ganda || salahFile.length ? '<div class="galat"><b>Belum bisa disimpan.</b> ' + (salahFile.length ? 'File tertukar: ' + salahFile.join('; ') + '. ' : '') + (ganda ? rp(ganda) + ' NIP muncul lebih dari sekali (file yang sama terpilih dua kali?). ' : '') + 'Periksa lagi file ekspor SIMGAJI lalu pilih ulang.</div>' :
+            '<button id="gKirim">Simpan ke database: ' + BULAN[$('gBln').value] + ' ' + S.tahun + ' – ' + $('gJns').selectedOptions[0].text + '</button>');
+          if (!$('gKirim')) return;
           $('gKirim').onclick = function () {
             jalan('Menyimpan ' + rows.length + ' pegawai…', api('uploadGaji', { tahun:S.tahun, bulan:Number($('gBln').value), jenis:$('gJns').value, rows:rows, mentah:mentah })).then(function (j) {
-              pesan(el, j.satkerTanpaPeta.length ? 'peringatan' : 'info', 'Tersimpan (' + rp(j.jumlah) + ' baris di ' + j.kode + ').' + (j.satkerTanpaPeta.length ? '<br><b>Satker belum punya SKPD</b> (tambahkan di sheet MAP_SATKER lalu unggah ulang): ' + j.satkerTanpaPeta.map(esc).join('; ') : ''));
+              pesan(el, j.satkerTanpaPeta.length ? 'peringatan' : 'info', 'Tersimpan (' + rp(j.jumlah) + ' baris di ' + j.kode + ').' + ((j.satkerOtomatis || []).length ? '<br><b>Satker baru, SKPD-nya diisi otomatis</b> (sudah dicatat di MAP_SATKER, cek bila perlu): ' + j.satkerOtomatis.map(function (x) { return esc(x[0]) + ' → <b>' + esc(x[1]) + '</b>'; }).join('; ') : '') + (j.satkerTanpaPeta.length ? '<br><b>Satker belum punya SKPD</b> (tambahkan di sheet MAP_SATKER lalu unggah ulang): ' + j.satkerTanpaPeta.map(esc).join('; ') : ''));
             });
           };
         });
@@ -544,6 +564,165 @@
           '<li><b>2_REKAP_BERSIH</b> (' + rk.isi.length + ' file, seluruh SKPD)</li><li><b>3_POTONGAN_IWP</b> (' + iw.isi.length + ' file, seluruh SKPD)</li></ul>' + catatanTanpa(rk.tanpa));
       });
     };
+  }
+
+  /* ---------- dokumen PDF (diunggah BPKAD apa adanya, diunduh SKPD) ---------- */
+  var skpdDok = [];
+  var SINGKATAN_SKPD = { SEKWAN:'SEKRETARIAT DPRD', DPRD:'SEKRETARIAT DPRD', AMTENG:'KECAMATAN AMUNTAI TENGAH', AMSEL:'KECAMATAN AMUNTAI SELATAN', AMUT:'KECAMATAN AMUNTAI UTARA',
+    DANPANG:'KECAMATAN DANAU PANGGANG', SUNPAN:'KECAMATAN SUNGAI PANDAN', SUNTAB:'KECAMATAN SUNGAI TABUKAN', HAGAD:'KECAMATAN HAUR GADING', RSUD:'RSUD PB',
+    SD:'DISDIK', SDN:'DISDIK', SLTP:'DISDIK', SMP:'DISDIK', SMPN:'DISDIK', TK:'DISDIK', PUSKESMAS:'DINKES', SETDA:'SETDA' };
+  /** Tebak SKPD dari nama file, mis. "..._-_SEKWAN.pdf" -> SEKRETARIAT DPRD, "BANJANG" -> KECAMATAN BANJANG. Kosong kalau tidak yakin. */
+  function tebakSkpdFile(nama, daftar) {
+    var t = ' ' + String(nama).toUpperCase().replace(/\.PDF$/, '').replace(/[^A-Z0-9]+/g, ' ') + ' ', hasil = '', skor = 0;
+    Object.keys(SINGKATAN_SKPD).forEach(function (k) { if (!hasil && t.indexOf(' ' + k + ' ') >= 0 && daftar.indexOf(SINGKATAN_SKPD[k]) >= 0) hasil = SINGKATAN_SKPD[k]; });
+    if (hasil) return hasil;
+    var abaikan = { KECAMATAN:1, DINAS:1, DAN:1, BADAN:1, DAERAH:1 };
+    daftar.forEach(function (s) {
+      var w = String(s).toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim().split(' ').filter(function (x) { return x.length > 1 && !abaikan[x]; });
+      if (w.length && w.length > skor && w.every(function (x) { return t.indexOf(' ' + x + ' ') >= 0; })) { hasil = s; skor = w.length; }
+    });
+    return hasil;
+  }
+  /** Ambil potongan teks dari PDF (SIMGAJI: teks biasa di dalam stream FlateDecode). Gagal = daftar kosong, tidak mengganggu unggah. */
+  function inflate(bytes) {
+    if (!window.DecompressionStream) return Promise.resolve('');
+    var ds = new DecompressionStream('deflate'), w = ds.writable.getWriter(), r = ds.readable.getReader(), bag = [];
+    w.write(bytes).catch(function () {}); w.close().catch(function () {});
+    function baca() { return r.read().then(function (x) { if (x.done) return; bag.push(x.value); return baca(); }); }
+    return baca().catch(function () {}).then(function () { var t = ''; bag.forEach(function (c) { for (var i = 0; i < c.length; i += 8192) t += String.fromCharCode.apply(null, c.subarray(i, i + 8192)); }); return t; });
+  }
+  function teksPdf(buf) {
+    var b = new Uint8Array(buf), s = '', i, jobs = [], re = /stream\r?\n/g, m;
+    for (i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+    while ((m = re.exec(s)) && jobs.length < 50) { var a = m.index + m[0].length, z = s.indexOf('endstream', a); if (z < 0) break; jobs.push(inflate(b.subarray(a, z))); re.lastIndex = z; }
+    return Promise.all(jobs).then(function (isi) {
+      var out = []; isi.forEach(function (t) { var r2 = /\(((?:\\.|[^\\)])*)\)\s*Tj/g, x; while ((x = r2.exec(t))) out.push(x[1].replace(/\\([()\\])/g, '$1')); });
+      return out;
+    }).catch(function () { return []; });
+  }
+  function kunciSatker(t) { return String(t || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); }
+  /** Tebak SKPD dari isi PDF: cari nama satker/unit yang dikenal (peta satker + aturan sekolah, camat, DPRD, puskesmas). */
+  function tebakSkpdIsi(potongan, peta, daftar) {
+    var calon = [];
+    potongan.forEach(function (t) { var m = t.match(/^\s*\[(.*?)\]\s*(.*)$/); if (m) { calon.push(m[1], m[2]); } else calon.push(t); });
+    var aturan = [[/\bGURU\b|\bSD NEGERI\b|\bSLTP\b|^SDN?\b|^SMP\b|TAMAN KANAK/, 'DISDIK'], [/SEK[RE]+TARIAT DPRD|^DPRD\b/, 'SEKRETARIAT DPRD'],
+      [/^KELURAHAN\b/, 'KECAMATAN AMUNTAI TENGAH'], [/^PUSKESMAS\b/, 'DINKES'], [/^BAGIAN\b/, 'SETDA'], [/^RSUD\b/, 'RSUD PB']];
+    for (var i = 0; i < calon.length; i++) {
+      var k = kunciSatker(calon[i]); if (k.length < 4) continue;
+      if (peta[k] && daftar.indexOf(peta[k]) >= 0) return { skpd:peta[k], dari:calon[i].trim() };
+      var cm = k.match(/\bCAMAT (.+)$/); if (cm && daftar.indexOf('KECAMATAN ' + cm[1]) >= 0) return { skpd:'KECAMATAN ' + cm[1], dari:calon[i].trim() };
+      for (var j = 0; j < aturan.length; j++) if (aturan[j][0].test(k) && daftar.indexOf(aturan[j][1]) >= 0) return { skpd:aturan[j][1], dari:calon[i].trim() };
+    }
+    return null;
+  }
+  function keBase64(buf) { var b = new Uint8Array(buf), s = ''; for (var i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); return btoa(s); }
+  function dariBase64(t) { var s = atob(t), b = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; }
+  function bacaBuffer(f) { return new Promise(function (ok, gagal) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = function () { gagal(new Error('Gagal membaca ' + f.name)); }; r.readAsArrayBuffer(f); }); }
+  function pilihDokumen(files) {
+    if (!files.length) return;
+    var siap = skpdDok.length ? Promise.resolve(skpdDok) : api('daftarSkpd').then(function (j) { return (skpdDok = j.skpd); });
+    var petaP = api('getMap').then(function (j) { var o = {}; j.map.forEach(function (r) { o[kunciSatker(r[0])] = String(r[1]); }); return o; }).catch(function () { return {}; });
+    var isiP = Promise.all(files.map(bacaBuffer)).then(function (bs) { return Promise.all(bs.map(function (b) { return teksPdf(b); })).then(function (t) { return [bs, t]; }); });
+    jalan('Membaca file…', Promise.all([siap, isiP, petaP])).then(function (x) {
+      var daftar = x[0], isi = x[1][0], teks = x[1][1], peta = x[2];
+      var F = files.map(function (f, i) { var b = new Uint8Array(isi[i]);
+        var salah = !b.length ? 'file kosong' : !(b[0] === 37 && b[1] === 80 && b[2] === 68 && b[3] === 70) ? 'bukan PDF' : b.length > 5 * 1024 * 1024 ? 'lebih dari 5 MB' : '';
+        var dariIsi = salah ? null : tebakSkpdIsi(teks[i], peta, daftar), dariNama = dariIsi ? '' : tebakSkpdFile(f.name, daftar);
+        return { nama:f.name, buf:isi[i], ukuran:b.length, salah:salah, tebak:dariIsi ? dariIsi.skpd : dariNama,
+          ket:dariIsi ? 'dibaca dari isi PDF: ' + dariIsi.dari : dariNama ? 'ditebak dari nama file' : '' }; });
+      var bisa = F.filter(function (f) { return !f.salah; });
+      $('dHasil').innerHTML = (bisa.length > 1 ? '<div class="baris"><label>Samakan SKPD semua file ke <select id="dSama"><option value="">— pilih —</option>' + opsi(daftar) + '</select></label></div>' : '') +
+        '<div class="tabel"><table><tr><th>File</th><th>Ukuran</th><th>Untuk SKPD</th></tr>' + F.map(function (f, i) {
+        return '<tr><td>' + esc(f.nama) + '</td><td>' + rp(Math.ceil(f.ukuran / 1024)) + ' KB</td><td>' + (f.salah ? '<b style="color:#b00">Tidak bisa: ' + f.salah + '</b>' :
+          '<select class="dSkpd" data-i="' + i + '" style="max-width:340px"><option value="">— pilih SKPD —</option>' + opsi(daftar, f.tebak) + '</select><br>' + (f.tebak ? '<small>(' + esc(f.ket) + ')</small>' : '<small style="color:#b00">belum bisa ditebak, pilih sendiri</small>')) + '</td></tr>';
+      }).join('') + '</table></div>' +
+        (bisa.length ? '<button id="dKirim">Simpan ' + bisa.length + ' file PDF: ' + BULAN[$('dBln').value] + ' ' + S.tahun + ' – ' + $('dJns').selectedOptions[0].text + '</button>' : '');
+      if (!$('dKirim')) return;
+      if ($('dSama')) $('dSama').onchange = function () { var v = this.value; if (v) Array.prototype.forEach.call(document.querySelectorAll('.dSkpd'), function (x) { x.value = v; }); };
+      $('dKirim').onclick = function () {
+        var pilih = {}, kurang = [];
+        Array.prototype.forEach.call(document.querySelectorAll('.dSkpd'), function (sel) { var i = Number(sel.getAttribute('data-i')); pilih[i] = sel.value; if (!sel.value) kurang.push(F[i].nama); });
+        if (kurang.length) { alert('SKPD belum dipilih untuk: ' + kurang.join(', ')); return; }
+        var bln = Number($('dBln').value), jns = $('dJns').value, selesai = [], ganti = 0;
+        var antre = F.map(function (f, i) { return f.salah ? null : function () {
+          muat(true, 'Menyimpan ' + (selesai.length + 1) + ' dari ' + bisa.length + ': ' + f.nama);
+          return api('uploadDokumen', { tahun:S.tahun, bulan:bln, jenis:jns, skpd:pilih[i], nama:f.nama, data:keBase64(f.buf) }).then(function (j) { if (j.ganti) ganti++; selesai.push(f.nama + ' → ' + pilih[i]); }); }; }).filter(Boolean);
+        jalan('Menyimpan…', antre.reduce(function (p, fn) { return p.then(fn); }, Promise.resolve())).then(function () {
+          pesan($('dHasil'), 'info', 'Tersimpan ' + selesai.length + ' file PDF (' + BULAN[bln] + ' ' + S.tahun + ', ' + esc(jns) + ')' + (ganti ? ', ' + ganti + ' di antaranya mengganti file bernama sama' : '') + ':<ul style="margin:6px 0 0 18px">' + selesai.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>');
+          $('dFile').value = ''; muatDokumen();
+        }, function () { pesan($('dHasil'), 'galat', 'Berhenti di tengah. Yang sudah tersimpan: ' + (selesai.length ? selesai.map(esc).join('; ') : 'belum ada') + '. Pilih file lagi untuk melanjutkan.'); muatDokumen(); });
+      };
+    });
+  }
+  function cekPemberitahuan() {
+    var bln = Number($('nBln').value), jns = $('nJns').value, teks = BULAN[bln] + ' ' + S.tahun + ' – ' + $('nJns').selectedOptions[0].text;
+    jalan('Mencari SKPD penerima…', api('cekPemberitahuan', { tahun:S.tahun, bulan:bln, jenis:jns })).then(function (j) {
+      if (!j.rows.length) { pesan($('nHasil'), 'peringatan', 'Belum ada data ' + esc(teks) + ' (gaji maupun PDF), jadi belum ada SKPD yang perlu diberi tahu.'); return; }
+      var tanpa = j.rows.filter(function (r) { return !r.email; }).length;
+      $('nHasil').innerHTML = '<div class="tabel"><table><tr><th><input type="checkbox" id="nSemua" checked></th><th>SKPD</th><th>Data gaji</th><th>PDF</th><th>Email SKPD (boleh lebih dari satu, pisahkan koma)</th><th>Sudah diberi tahu</th></tr>' + j.rows.map(function (r, i) {
+        return '<tr><td><input type="checkbox" class="nPilih" data-i="' + i + '"' + (r.sudah ? '' : ' checked') + '></td><td>' + esc(r.skpd) + '</td><td>' + (r.gaji ? rp(r.gaji) + ' pegawai' : '-') + '</td><td>' + (r.pdf ? r.pdf + ' file' : '-') + '</td>' +
+          '<td><input class="nEmail" data-i="' + i + '" value="' + esc(r.email) + '" placeholder="belum ada email" style="min-width:240px"></td><td>' + (r.sudah ? esc(r.sudah) : '-') + '</td></tr>';
+      }).join('') + '</table></div>' +
+        (tanpa ? '<div class="peringatan">' + tanpa + ' SKPD belum punya email: tetap dapat pemberitahuan di aplikasi, tapi tidak dapat email. Isi kolom email di atas kalau ada (tersimpan untuk berikutnya).</div>' : '') +
+        (j.kuota >= 0 ? '<div class="info">Sisa kuota email Google hari ini: <b>' + j.kuota + '</b> alamat.</div>' : '') +
+        '<button id="nKirim">Kirim pemberitahuan: ' + esc(teks) + '</button>';
+      $('nSemua').onchange = function () { var c = this.checked; Array.prototype.forEach.call(document.querySelectorAll('.nPilih'), function (x) { x.checked = c; }); };
+      $('nKirim').onclick = function () {
+        var skpd = [], email = {};
+        Array.prototype.forEach.call(document.querySelectorAll('.nEmail'), function (x) { var r = j.rows[Number(x.getAttribute('data-i'))]; if (x.value.trim() !== r.email) email[r.skpd] = x.value.trim(); });
+        Array.prototype.forEach.call(document.querySelectorAll('.nPilih'), function (x) { if (x.checked) skpd.push(j.rows[Number(x.getAttribute('data-i'))].skpd); });
+        var salahEmail = Object.keys(email).filter(function (k) { return email[k] && email[k].split(/[,;\s]+/).filter(Boolean).some(function (a) { return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a); }); });
+        if (salahEmail.length) { alert('Alamat email tidak sah untuk: ' + salahEmail.join(', ')); return; }
+        if (!skpd.length) { alert('Belum ada SKPD yang dicentang.'); return; }
+        jalan('Mengirim pemberitahuan ke ' + skpd.length + ' SKPD…', api('kirimPemberitahuan', { tahun:S.tahun, bulan:bln, jenis:jns, skpd:skpd, email:email })).then(function (h) {
+          pesan($('nHasil'), h.gagal.length ? 'peringatan' : 'info', 'Pemberitahuan <b>' + esc(teks) + '</b> terkirim ke ' + h.aplikasi + ' SKPD di aplikasi, dan ' + h.email + ' SKPD lewat email.' +
+            (h.tanpaEmail.length ? '<br>Tanpa email (hanya di aplikasi): ' + h.tanpaEmail.map(esc).join(', ') : '') +
+            (h.gagal.length ? '<br><b>Email gagal:</b> ' + h.gagal.map(esc).join('; ') : '') + (h.kuota >= 0 ? '<br>Sisa kuota email hari ini: ' + h.kuota : ''));
+        });
+      };
+    });
+  }
+  /** Pemberitahuan di atas halaman untuk SKPD (muncul saat buka aplikasi, bisa ditutup). */
+  function tampilPemberitahuan() {
+    var kotak = $('pbKotak');
+    if (!kotak) { kotak = document.createElement('div'); kotak.id = 'pbKotak'; $('isi').parentNode.insertBefore(kotak, $('isi')); }
+    if (isAdmin()) { kotak.innerHTML = ''; return; }
+    var tutup = []; try { tutup = JSON.parse(localStorage.getItem('sipatuh_pb_' + S.user.USERNAME) || '[]'); } catch (e) {}
+    var gambar = function () {
+      var r = (S.pb || []).filter(function (x) { return tutup.indexOf(x[0]) < 0; });
+      kotak.innerHTML = r.length ? '<div class="peringatan" style="margin:0 0 12px"><b>Pemberitahuan dari BPKAD</b>' + r.map(function (x) {
+        return '<div style="margin-top:8px">• <b>' + esc(x[5]) + '</b> <small>(' + esc(x[1]) + ')</small><br>' + esc(x[6]) +
+          ' <button class="pbGaji ke2" data-b="' + x[3] + '" data-j="' + esc(x[4]) + '" style="padding:2px 10px">Buka menu Gaji</button> <button class="pbTutup ke2" data-id="' + esc(x[0]) + '" style="padding:2px 10px">Tutup</button></div>';
+      }).join('') + '</div>' : '';
+      Array.prototype.forEach.call(kotak.querySelectorAll('.pbTutup'), function (b) { b.onclick = function () {
+        tutup.push(b.getAttribute('data-id')); try { localStorage.setItem('sipatuh_pb_' + S.user.USERNAME, JSON.stringify(tutup.slice(-50))); } catch (e) {} gambar(); }; });
+      Array.prototype.forEach.call(kotak.querySelectorAll('.pbGaji'), function (b) { b.onclick = function () {
+        var bl = b.getAttribute('data-b'), jn = b.getAttribute('data-j'); S.tab = 'gaji'; tampil();
+        ['gdBln'].forEach(function (id) { if ($(id)) $(id).value = bl; }); ['gdJns'].forEach(function (id) { if ($(id)) $(id).value = jn; }); }; });
+    };
+    if (S.pb && S.pbUser === S.user.USERNAME) return gambar();
+    S.pbUser = S.user.USERNAME; S.pb = [];
+    api('listPemberitahuan').then(function (j) { S.pb = j.rows; gambar(); }).catch(function () {});
+  }
+  function muatDokumen() {
+    var el = $('dDaftar'); if (!el) return;
+    api('listDokumen', { tahun:S.tahun }).then(function (j) {
+      if (!$('dDaftar')) return;
+      var nmJ = {}; JENIS_GAJI.forEach(function (x) { nmJ[x[0]] = x[1]; });
+      var rows = j.rows.slice().sort(function (a, b) { return b[1] - a[1] || String(a[3]).localeCompare(b[3]) || String(a[4]).localeCompare(b[4]); });
+      if (!rows.length) { el.innerHTML = '<div class="info">Belum ada dokumen PDF ' + (isAdmin() ? '' : 'untuk SKPD ' + esc(S.user.NAMA_SKPD) + ' ') + 'di tahun ' + S.tahun + '.</div>'; return; }
+      el.innerHTML = '<div class="tabel"><table><tr><th>Bulan</th><th>Jenis</th>' + (isAdmin() ? '<th>SKPD</th>' : '') + '<th>Nama file</th><th>Ukuran</th><th>Diunggah</th><th></th></tr>' + rows.map(function (r) {
+        return '<tr><td>' + BULAN[r[1]] + '</td><td>' + esc(nmJ[r[2]] || r[2]) + '</td>' + (isAdmin() ? '<td>' + esc(r[3]) + '</td>' : '') + '<td>' + esc(r[4]) + '</td><td>' + rp(Math.ceil(r[5] / 1024)) + ' KB</td><td>' + esc(r[6]) + '</td>' +
+          '<td><button class="dUnduh" data-id="' + esc(r[0]) + '">Unduh</button>' + (isAdmin() ? ' <button class="dHapus ke2" data-id="' + esc(r[0]) + '" data-nama="' + esc(r[4]) + '">Hapus</button>' : '') + '</td></tr>';
+      }).join('') + '</table></div>';
+      Array.prototype.forEach.call(el.querySelectorAll('.dUnduh'), function (b) { b.onclick = function () {
+        jalan('Mengunduh…', api('getDokumen', { id:b.getAttribute('data-id') })).then(function (d) { simpanBlob(new Blob([dariBase64(d.data)], { type:'application/pdf' }), d.nama); });
+      }; });
+      Array.prototype.forEach.call(el.querySelectorAll('.dHapus'), function (b) { b.onclick = function () {
+        if (!confirm('Hapus ' + b.getAttribute('data-nama') + '? SKPD tidak bisa mengunduhnya lagi.')) return;
+        jalan('Menghapus…', api('hapusDokumen', { id:b.getAttribute('data-id') })).then(muatDokumen);
+      }; });
+    }).catch(function (e) { if ($('dDaftar')) pesan($('dDaftar'), 'galat', esc(e.message || e)); });
   }
 
   /* ---------- kumpulkan data setahun per pegawai ---------- */
