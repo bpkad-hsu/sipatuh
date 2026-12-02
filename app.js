@@ -1423,7 +1423,7 @@
   function vLaporan() {
     $('aksiHal').innerHTML = '<button class="ke2 kecil" id="lapTab">Buka di tab baru</button>';
     $('lapTab').onclick = function () { window.open('laporan-tpp.html?tahun=' + S.tahun, '_blank'); };
-    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 150px);min-height:600px;border:1px solid #dde3ea;border-radius:12px;background:#f4f6f9"></iframe>';
+    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
   }
 
   /* ---------- ADMIN ---------- */

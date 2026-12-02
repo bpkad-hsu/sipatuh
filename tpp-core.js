@@ -418,7 +418,8 @@ async function buildPencocokan(templateBuf, sipdBuf, master, kind) {
   const sAll = sheetRows(sw);
   const hdr = sAll[0].map(v => String(cv(v) == null ? '' : cv(v)).trim());
   const iN = hdr.indexOf('nip'), iNama = hdr.indexOf('nama'), iSkpd = hdr.indexOf('nmskpd'), iTpp = hdr.indexOf('tjtpp');
-  if (iN < 0) throw new Error('Kolom "nip" tidak ditemukan di tarikan SIPD.');
+  if (iN < 0) {
+    throw new Error('Kolom "nip" tidak ditemukan di tarikan SIPD ' + kind + '. Kotak ini harus diisi file tarikan gaji dari SIPD (baris pertama berisi judul kolom nip, nama, nmskpd, tjtpp), bukan file ' + kind + ' GAJI bulan lalu.'); }
   const sipd = new Map();
   for (const r of sAll.slice(1)) { const k = nipStr(r[iN]); if (k) sipd.set(k, r); }
   const sName = k => String(cv(sipd.get(k)[iNama]) || '');

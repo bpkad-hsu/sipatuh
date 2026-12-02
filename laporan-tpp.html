@@ -5,43 +5,44 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Laporan TPP · SIPATUH</title>
 <link rel="icon" href="favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#f4f6f9;--card:#fff;--ink:#1d2733;--mute:#5d6b7a;--line:#dde3ea;--pri:#1f4e78;--pri2:#2f6da3;--ok:#1e7b3c;--okbg:#e3f4e8;--bad:#a4161a;--badbg:#fde4e4;--warn:#8a5a00;--warnbg:#fff3d1;--pns:#4472c4;--p3k:#70ad47}
+:root{--bg:#f1f4f3;--card:#fff;--ink:#0f2a23;--mute:#64748b;--line:#e5ebe8;--pri:#1d4d41;--pri2:#2e6e5e;--emas:#d4a72c;--ok:#1e7b3c;--okbg:#e3f4e8;--bad:#a4161a;--badbg:#fde4e4;--warn:#8a5a00;--warnbg:#fff3d1;--pns:#4472c4;--p3k:#70ad47}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
-header{background:var(--pri);color:#fff;padding:18px 16px}
-header .in{max-width:1100px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
-header h1{margin:0;font-size:20px;font-weight:600}
-header p{margin:2px 0 0;opacity:.85;font-size:13px}
-.period{display:flex;gap:8px;align-items:center;background:rgba(255,255,255,.12);padding:8px 12px;border-radius:8px}
-.period label{font-size:13px}
-select,input[type=number],input[type=text]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Nunito","Segoe UI",system-ui,Roboto,Arial,sans-serif}
+header{padding:16px 16px 0}
+header .in{max-width:1100px;margin:0 auto;background:#fff;border:1px solid var(--line);border-left:4px solid var(--emas);border-radius:12px;padding:14px 20px;box-shadow:0 1px 2px rgba(15,42,35,.04);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+header h1{margin:0;font-size:17px;font-weight:800;color:var(--ink)}
+header p{margin:2px 0 0;color:var(--mute);font-size:12px}
+.period{display:flex;gap:8px;align-items:center}
+.period label{font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.4px}
+select,input[type=number],input[type=text]{font:inherit;padding:8px 10px;border:1px solid #cfdcd6;border-radius:8px;background:#fff;color:var(--ink)}
 main{max-width:1100px;margin:0 auto;padding:16px}
 .steps{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 .steps button{flex:1 1 200px;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit;color:var(--ink)}
 .steps button b{display:block;font-size:13px;color:var(--mute);font-weight:600}
-.steps button.on{border-color:var(--pri);box-shadow:inset 0 0 0 1px var(--pri)}
+.steps button{border-radius:12px}.steps button.on{border-color:var(--pri2);box-shadow:inset 0 0 0 1px var(--pri2),inset 0 3px 0 var(--emas)}
 .steps button .st{font-size:12px;color:var(--mute)}
 .steps button.done .st{color:var(--ok);font-weight:600}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
-.card h2{margin:0 0 4px;font-size:18px;color:var(--pri)}
+.card h2{margin:0 0 4px;font-size:16px;font-weight:800;color:var(--ink)}.card h2::before{content:"";display:inline-block;width:3px;height:16px;background:var(--emas);border-radius:2px;margin-right:10px;vertical-align:-2px}
 .card h3{margin:18px 0 8px;font-size:15px}
 .hint{color:var(--mute);font-size:13px;margin:0 0 12px}
 .files{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:12px 0}
-.drop{border:2px dashed var(--line);border-radius:10px;padding:14px;background:#fafbfd;position:relative}
-.drop.over{border-color:var(--pri2);background:#eef5fc}
+.drop{border:2px dashed #d3e0db;border-radius:10px;padding:14px;background:#f8fbfa;position:relative}
+.drop.over{border-color:var(--pri2);background:#e8f1ee}
 .drop .t{font-weight:600;font-size:14px}
 .drop .d{font-size:12px;color:var(--mute);margin:2px 0 8px}
 .drop .f{font-size:12px;color:var(--ok);word-break:break-all}
 .drop .f.none{color:var(--mute)}
 .drop input{font-size:12px;max-width:100%}
-.src-box{border:2px solid var(--pri2);border-radius:10px;padding:14px;background:#eef5fc}
+.src-box{border:2px solid var(--pri2);border-radius:10px;padding:14px;background:#e8f1ee}
 .src-box .t{font-weight:600;font-size:14px}
 .src-box .d{font-size:12px;color:var(--mute);margin:2px 0 8px}
 .drop .src{font-size:12px;margin-top:6px;color:var(--pri2)}
-.btn{font:inherit;font-weight:600;border:0;border-radius:8px;padding:9px 16px;cursor:pointer;background:var(--pri);color:#fff}
-.btn:hover{background:var(--pri2)}
-.btn.sec{background:#e8eef5;color:var(--pri)}
+.btn{font:inherit;font-weight:700;border:0;border-radius:8px;padding:9px 18px;cursor:pointer;background:var(--pri2);color:#fff}
+.btn:hover{background:var(--pri)}
+.btn.sec{background:#fff;color:var(--pri);border:1px solid #cfdcd6}
 .btn.dl{background:var(--ok)}
 .btn:disabled{opacity:.5;cursor:default}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -53,10 +54,10 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .msg.ok{background:var(--okbg);color:var(--ok)}
 .msg.bad{background:var(--badbg);color:var(--bad)}
 .msg.warn{background:var(--warnbg);color:var(--warn)}
-.msg.info{background:#eaf1f8;color:var(--pri)}
+.msg.info{background:#e8f1ee;color:var(--pri)}
 .tw{overflow-x:auto;border:1px solid var(--line);border-radius:8px;max-height:460px;overflow-y:auto}
 table{border-collapse:collapse;width:100%;font-size:13px}
-th{background:#eef2f6;text-align:left;position:sticky;top:0;z-index:1;font-weight:600}
+th{background:#f4f8f6;color:var(--mute);text-align:left;position:sticky;top:0;z-index:1;font-weight:600}
 th,td{padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 td.n{text-align:right;font-variant-numeric:tabular-nums}
 .tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600}
@@ -74,10 +75,25 @@ details>.tw,details>p,details>ul{margin-bottom:12px}
 ol.guide{margin:0;padding-left:20px;color:var(--mute);font-size:13px}
 footer{max-width:1100px;margin:0 auto;padding:0 16px 24px;color:var(--mute);font-size:12px}
 input.pph{width:110px;text-align:right}
+.drop.auto{border-style:solid;border-color:#bfe0cc;background:#f1f9f4}
+.drop.auto input,.drop.auto .d{display:none}
+.drop .ganti{font-size:12px;margin-left:6px;color:var(--pri2);cursor:pointer;text-decoration:underline}
+.simpan-info{font-size:12px;color:var(--mute);margin:4px 0}
+input[type=file]{font:inherit;font-size:13px;color:var(--mute)}
+input[type=file]::file-selector-button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:7px 14px;margin-right:10px;background:var(--pri2);color:#fff;cursor:pointer}
+input[type=file]::file-selector-button:hover{background:var(--pri)}
+html.emb body{background:transparent}
+html.emb body header{padding:0 0 0}
+html.emb body header .in,html.emb body main,html.emb body footer{max-width:none}
+html.emb body main{padding:16px 0}
+html.emb body footer{padding:0 0 16px}
+html.emb body header h1,html.emb body header p{display:none}
+html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 @media (max-width:600px){header h1{font-size:17px}.card{padding:14px}}
 </style>
 </head>
 <body>
+<script>try{if(window.self!==window.top)document.documentElement.classList.add("emb")}catch(e){document.documentElement.classList.add("emb")}</script>
 <header><div class="in">
   <div><h1>Laporan TPP</h1><p>SIPATUH · data TPP diambil dari unggahan SKPD; file diolah di browser ini dan tidak dikirim ke mana pun</p></div>
   <div class="period"><label for="bln">Bulan TPP</label><select id="bln"></select><input id="thn" type="number" min="2024" max="2100" style="width:90px"></div>
@@ -143,13 +159,13 @@ input.pph{width:110px;text-align:right}
     <div id="out4"></div>
   </section>
 </main>
-<footer>Tips: file hasil bulan ini dipakai sebagai "bulan lalu" untuk bulan depan. Simpan semua hasil di satu folder per bulan. Yang dilaporkan ke pusat hanya formattpns dan formattp3k (tahap 4).</footer>
+<footer>Tips: hasil tiap tahap disimpan otomatis di SIPATUH dan bulan depan dipakai sendiri sebagai "bulan lalu". Tiap bulan cukup pilih register SP2D (tahap 2) dan tarikan gaji SIPD PNS/P3K (tahap 3). Yang dilaporkan ke pusat hanya formattpns dan formattp3k (tahap 4).</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="tpp-core.js"></script>
+<script src="tpp-core.js?v=1.8h"></script>
 <script>
 (function(){
 'use strict';
@@ -232,6 +248,14 @@ $('#bln').innerHTML = T.MONTHS.map((m, i) => `<option value="${i + 1}">${m[0] + 
 $('#bln').value = defM; $('#thn').value = defY;
 const qTahun = Number(new URLSearchParams(location.search).get('tahun')); if (qTahun > 2000) $('#thn').value = qTahun;
 const per = () => ({ m: Number($('#bln').value), y: Number($('#thn').value), M: T.MONTHS[Number($('#bln').value) - 1] });
+function gantiPeriode() { // file bulan lain tidak dibawa ke periode baru
+  for (const k of Object.keys(files)) files[k] = []; for (const k of Object.keys(carried)) delete carried[k];
+  document.querySelectorAll('.drop').forEach(d => { delete d.dataset.manual; const i = d.querySelector('input'); if (i) i.value = ''; showFiles(d.dataset.in); });
+  for (const n of [1, 2, 3, 4]) { const o = document.getElementById('out' + n); if (o) o.innerHTML = ''; delete done[n]; }
+  if (typeof gabOverrides !== 'undefined') gabOverrides = {}; drawMap(); drawTabs(curStep); muatBulanLalu();
+}
+['#bln', '#thn', '#jns'].forEach(id => { const el = $(id); if (el) el.addEventListener('change', gantiPeriode); });
+setTimeout(() => muatBulanLalu(), 0);
 
 // ---------- tab ----------
 const STEPS = ['Gabungan', 'Data TPP', 'Pencocokan gaji', 'Format upload'];
@@ -251,12 +275,14 @@ function showFiles(key) {
   const box = document.querySelector(`[data-in="${key}"] .f`);
   const fs = files[key] || [];
   if (fs.length) { box.className = 'f'; box.textContent = fs.length > 3 ? `${fs.length} file dipilih` : fs.map(f => f.name).join(', '); }
-  else if (carried[key]) { box.className = 'f'; box.textContent = '✓ dari tahap sebelumnya: ' + carried[key].name; }
+  else if (carried[key]) { box.className = 'f'; box.innerHTML = '✓ ' + (carried[key].asal || 'dari tahap sebelumnya') + ': ' + esc(carried[key].name) + ' <span class="ganti" data-ganti="' + key + '">ganti file</span>'; }
   else { box.className = 'f none'; box.textContent = 'Belum ada file'; }
+  const d = box.closest('.drop'); if (d) d.classList.toggle('auto', !fs.length && !!carried[key] && !d.dataset.manual);
 }
 document.querySelectorAll('.drop').forEach(d => {
   const key = d.dataset.in, inp = d.querySelector('input');
-  const set = list => { files[key] = Array.from(list).filter(f => /\.(xlsx|pdf)$/i.test(f.name)); showFiles(key); if (key === 'skpd') { gabOverrides = {}; drawMap(); } };
+  const set = list => { files[key] = Array.from(list).filter(f => /\.(xlsx|pdf)$/i.test(f.name)); showFiles(key); if (key === 'skpd') { gabOverrides = {}; drawMap(); }
+    const f0 = files[key][0]; if (f0 && KUNCI_PREV[key] && !(carried[key] && carried[key].otomatis)) readBuf(f0).then(b => simpanHasil(KUNCI_PREV[key], f0.name, b, blnLalu(per()))).catch(() => {}); };
   inp.addEventListener('change', () => set(inp.files));
   d.addEventListener('dragover', e => { e.preventDefault(); d.classList.add('over'); });
   d.addEventListener('dragleave', () => d.classList.remove('over'));
@@ -268,7 +294,35 @@ async function getOne(key, label) {
   if (carried[key]) return carried[key];
   throw new Error(`File "${label}" belum dipilih.`);
 }
-function carry(key, name, buffer) { carried[key] = { name, buffer }; files[key] = []; const inp = document.querySelector(`[data-in="${key}"] input`); if (inp) inp.value = ''; showFiles(key); }
+function carry(key, name, buffer, asal) { carried[key] = { name, buffer, asal }; files[key] = []; const inp = document.querySelector(`[data-in="${key}"] input`); if (inp) inp.value = ''; showFiles(key); }
+document.addEventListener('click', e => { const g = e.target.closest('[data-ganti]'); if (!g) return; const d = document.querySelector(`[data-in="${g.dataset.ganti}"]`); d.dataset.manual = '1'; d.classList.remove('auto'); const i = d.querySelector('input'); if (i) i.click(); });
+
+// ---------- file hasil laporan disimpan di SIPATUH; bulan berikutnya jadi "bulan lalu" otomatis ----------
+const KUNCI_PREV = { gabPrev: 'GAB', dataTpl: 'DATA', pnsTpl: 'PNSGAJI', p3kTpl: 'P3KGAJI', fmtPns: 'FMTPNS', fmtP3k: 'FMTP3K' };
+const b64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = t => { const s = atob(t), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
+const blnLalu = p => p.m > 1 ? { y: p.y, m: p.m - 1 } : { y: p.y - 1, m: 12 };
+const simpanStatus = {};
+async function simpanHasil(kunci, name, buffer, q) {
+  const p = q || per(), j = $('#jns').value, el = document.getElementById('simpanInfo');
+  try { await api('simpanLaporan', { tahun: p.y, bulan: p.m, jenis: j, kunci, nama: name, data: b64(buffer) }); simpanStatus[kunci] = 'ok'; }
+  catch (e) { simpanStatus[kunci] = 'gagal'; console.warn(e);
+    const t = /AKSI_TIDAK_DIKENAL/.test(e.message) ? 'Code.gs belum versi 1.8, jadi hasil belum bisa disimpan di SIPATUH.' : 'Hasil belum tersimpan di SIPATUH: ' + e.message;
+    document.querySelectorAll('.simpan-info').forEach(x => { x.textContent = t; x.style.color = 'var(--warn)'; }); return; }
+  document.querySelectorAll('.simpan-info').forEach(x => { x.textContent = '✓ Hasil tersimpan di SIPATUH, bulan depan dipakai otomatis sebagai "bulan lalu".'; x.style.color = 'var(--ok)'; });
+}
+let muatKe = 0;
+async function muatBulanLalu() {
+  const p = per(), q = blnLalu(p), j = $('#jns').value, ke = ++muatKe, nb = T.MONTHS[q.m - 1];
+  for (const k of Object.keys(KUNCI_PREV)) { if (carried[k] && carried[k].otomatis) { delete carried[k]; showFiles(k); } }
+  let daftar = [];
+  try { daftar = (await api('listLaporan', { tahun: q.y, bulan: q.m, jenis: j })).files || []; } catch (e) { return; }
+  for (const [key, kunci] of Object.entries(KUNCI_PREV)) {
+    const f = daftar.find(x => x.kunci === kunci); if (!f || (files[key] || []).length) continue;
+    try { const g = await api('getLaporan', { tahun: q.y, bulan: q.m, jenis: j, kunci }); if (ke !== muatKe) return;
+      carry(key, g.nama, unb64(g.data), 'otomatis dari SIPATUH (hasil ' + nb.toLowerCase() + ')'); carried[key].otomatis = true; } catch (e) { console.warn(e); }
+  }
+}
 
 // ---------- TAHAP 1 ----------
 const labelChoice = {};
@@ -319,21 +373,25 @@ async function run1() {
     { h: 'SKPD', k: 'skpd' }, { h: 'PNS', k: 'pns', n: 1 }, { h: 'P3K', k: 'p3k', n: 1 }, { h: 'Bruto', k: 'bruto', n: 1 }, { h: 'BPJS', k: 'bpjs', n: 1 }, { h: 'PPH', k: 'pph', n: 1 }, { h: 'Dibayarkan', k: 'bayar', n: 1 },
     { h: 'Bruto di REKAP', f: x => x.rekap ? x.rekap.bruto : null, n: 1 }, { h: 'Cek REKAP', raw: 1, f: x => x.cek === 'BENAR (SIPATUH)' ? tag('dari SIPATUH', 'ok') : x.cek.startsWith('BENAR') ? tag('BENAR', 'ok') : x.cek === 'TIDAK ADA REKAP' ? tag('TIDAK ADA REKAP', 'warn') : tag(x.cek, 'bad') }, { h: 'File', k: 'file' }], r.skpd), salah.length > 0);
   if (r.pphWarn.length) {
-    h += det(`PPH yang janggal (${r.pphWarn.length})`, '<p class="hint">PPH biasanya bruto×5/105 atau bruto×15/115. Kalau ada yang salah (misalnya masih memakai PPH bulan lalu), isi PPH yang benar lalu klik <b>Terapkan perbaikan</b>. Dibayarkan dihitung ulang otomatis. Perbaikan ini hanya mengubah file laporan, tidak mengubah data di SIPATUH (minta SKPD menyimpan ulang bila perlu). DPMPTSP memang dihitung dari TPP penuh, jadi biasanya tidak perlu diubah.</p>' +
-      '<div class="tw"><table><thead><tr><th>SKPD</th><th>Jenis</th><th>Nama</th><th style="text-align:right">Bruto</th><th style="text-align:right">PPH di file</th><th style="text-align:right">5/105</th><th style="text-align:right">15/115</th><th>Keterangan</th><th>PPH yang benar</th></tr></thead><tbody>' +
-      r.pphWarn.map(x => `<tr><td>${esc(x.skpd)}</td><td>${kindTag(x.kind)}</td><td>${esc(x.nama)}</td><td class="n">${fmt(x.bruto)}</td><td class="n">${fmt(x.pph)}</td><td class="n">${fmt(x.saran5)}</td><td class="n">${fmt(x.saran15)}</td><td>${x.dpmptsp ? 'DPMPTSP (biasa)' : x.stale ? 'PPH sama dengan bulan lalu padahal bruto berubah' : ''}</td><td><input class="pph" type="number" data-k="${esc(x.key)}" value="${x.pph}"></td></tr>`).join('') +
-      '</tbody></table></div><div class="row" style="margin:8px 0 12px"><button class="btn sec" id="fixPph">Terapkan perbaikan</button></div>', warnRows.length > 0);
+    const dp = r.pphWarn.filter(x => x.dpmptsp);
+    const baris = x => `<tr><td>${esc(x.skpd)}</td><td>${kindTag(x.kind)}</td><td>${esc(x.nama)}</td><td class="n">${fmt(x.bruto)}</td><td class="n">${fmt(x.pph)}</td><td class="n">${fmt(x.saran5)}</td><td class="n">${fmt(x.saran15)}</td><td>${x.stale ? 'PPH sama dengan bulan lalu padahal bruto berubah' : ''}</td><td><input class="pph" type="number" data-k="${esc(x.key)}" value="${x.pph}"></td></tr>`;
+    const kepala = '<div class="tw"><table><thead><tr><th>SKPD</th><th>Jenis</th><th>Nama</th><th style="text-align:right">Bruto</th><th style="text-align:right">PPH di file</th><th style="text-align:right">5/105</th><th style="text-align:right">15/115</th><th>Keterangan</th><th>PPH yang benar</th></tr></thead><tbody>';
+    h += det(`PPH yang janggal (${warnRows.length})`, '<p class="hint">PPH biasanya bruto×5/105 atau bruto×15/115. Kalau ada yang salah (misalnya masih memakai PPH bulan lalu), isi PPH yang benar lalu klik <b>Terapkan perbaikan</b>. Dibayarkan dihitung ulang otomatis. Perbaikan ini hanya mengubah file laporan, tidak mengubah data di SIPATUH.</p>' +
+      (warnRows.length ? kepala + warnRows.map(baris).join('') + '</tbody></table></div>' : '<p class="hint">Tidak ada PPH yang perlu dibetulkan.</p>') +
+      (dp.length ? `<details style="margin-top:10px"><summary>DPMPTSP: ${dp.length} pegawai memang dihitung dari TPP penuh, bukan kesalahan (hanya untuk dilihat)</summary>` + kepala + dp.map(x => baris(x).replace(/<input[^>]*>/, fmt(x.pph))).join('') + '</tbody></table></div></details>' : '') +
+      '<div class="row" style="margin:8px 0 12px"><button class="btn sec" id="fixPph">Terapkan perbaikan</button></div>', warnRows.length > 0);
   }
   if (r.overridden.length) h += det(`PPH yang sudah diperbaiki (${r.overridden.length})`, table([{ h: 'SKPD', k: 'skpd' }, { h: 'Jenis', raw: 1, f: x => kindTag(x.kind) }, { h: 'Nama', k: 'nama' }, { h: 'PPH lama', k: 'lama', n: 1 }, { h: 'PPH baru', k: 'baru', n: 1 }], r.overridden), true);
   if (r.nipFilled.length) h += det(`NIP kosong yang diisi dari gabungan bulan lalu (${r.nipFilled.length})`, table([{ h: 'SKPD', k: 'skpd' }, { h: 'Jenis', raw: 1, f: x => kindTag(x.kind) }, { h: 'Nama', k: 'nama' }, { h: 'NIP', k: 'nip' }, { h: 'Cek', raw: 1, f: x => x.ok ? '' : tag('NIP berakhiran 000, cek', 'warn') }], r.nipFilled));
   if (r.changes.length) h += det(`Pegawai baru, keluar, atau pindah dibanding bulan lalu (${r.changes.length})`, table([{ h: 'Status', k: 'status' }, { h: 'Jenis', raw: 1, f: x => kindTag(x.kind) }, { h: 'SKPD', k: 'skpd' }, { h: 'NIP', k: 'nip' }, { h: 'Nama', k: 'nama' }], r.changes));
   if (r.fileNotes.length) h += det(`Catatan file (${r.fileNotes.length})`, '<ul>' + r.fileNotes.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>');
+  h += '<div class="simpan-info"></div>';
   $('#out1').innerHTML = h;
   $('#dl1').onclick = () => download(res.buffer, name);
   $('#next1').onclick = () => go(2);
   const fx = $('#fixPph');
   if (fx) fx.onclick = () => { const o = {}; document.querySelectorAll('input.pph').forEach(i => { const w = r.pphWarn.find(x => x.key === i.dataset.k); if (w && Number(i.value) !== w.pph) o[i.dataset.k] = Number(i.value); }); gabOverrides = Object.assign({}, gabOverrides, o); busy(1, run1); };
-  carry('gab', name, res.buffer);
+  carry('gab', name, res.buffer); simpanHasil('GAB', name, res.buffer);
   finish(1);
 }
 $('#run1').onclick = () => busy(1, run1);
@@ -362,10 +420,11 @@ async function run2() {
     { h: 'Potongan rekap', k: 'pot', n: 1 }, { h: 'Potongan SIPD', k: 'sPot', n: 1 }, { h: 'Cek', raw: 1, f: x => ck(x, 1) }, { h: 'Dibayar rekap', k: 'bayar', n: 1 }, { h: 'Neto SIPD', k: 'sNeto', n: 1 }, { h: 'Cek', raw: 1, f: x => ck(x, 2) }], rows), true);
   if (r.sp2d) h += det(`SP2D TPP yang dipakai (${r.sp2d.tpp.length} dari ${r.sp2d.total} SP2D di register)`, table([{ h: 'SKPD', k: 'label' }, { h: 'Nomor SP2D', k: 'nomor' }, { h: 'Keterangan', k: 'ket' }, { h: 'Bruto', k: 'bruto', n: 1 }, { h: 'Potongan', k: 'potongan', n: 1 }], r.sp2d.tpp) +
     (r.sp2d.skipped.length ? '<p class="hint">Dilewati karena untuk bulan lain:</p>' + table([{ h: 'Nomor', k: 'nomor' }, { h: 'Keterangan', k: 'ket' }, { h: 'Alasan', k: 'alasan' }], r.sp2d.skipped) : ''));
+  h += '<div class="simpan-info"></div>';
   $('#out2').innerHTML = h;
   $('#dl2').onclick = () => download(res.buffer, name);
   $('#next2').onclick = () => go(3);
-  carry('data', name, res.buffer);
+  carry('data', name, res.buffer); simpanHasil('DATA', name, res.buffer);
   finish(2);
 }
 $('#run2').onclick = () => busy(2, run2);
@@ -396,8 +455,9 @@ async function run3() {
     if (r.tanpa.length) h += det(`Ada di SIPD tapi tidak ada di rekap TPP (${r.tanpa.length}), masuk sheet DI SIPD TANPA TPP`, '<p class="hint">Yang masih punya tjtpp di SIPD perlu ditanyakan ke SKPD-nya.</p>' + table([{ h: 'NIP', k: 'nip' }, { h: 'Nama', k: 'nama' }, { h: 'SKPD', k: 'skpd' }, { h: 'tjtpp di SIPD', k: 'tjtpp', n: 1 }], r.tanpa), r.tanpa.some(x => x.tjtpp));
   }
   h += '<div class="row" style="margin:12px 0"><button class="btn sec" id="next3">Lanjut ke tahap 4 →</button></div>';
+  h += '<div class="simpan-info"></div>';
   $('#out3').innerHTML = h;
-  for (const o of out) { $('#dl3' + o.k).onclick = () => download(o.res.buffer, o.name); carry(o.k === 'PNS' ? 'pnsCocok' : 'p3kCocok', o.name, o.res.buffer); }
+  for (const o of out) { $('#dl3' + o.k).onclick = () => download(o.res.buffer, o.name); carry(o.k === 'PNS' ? 'pnsCocok' : 'p3kCocok', o.name, o.res.buffer); simpanHasil(o.k === 'PNS' ? 'PNSGAJI' : 'P3KGAJI', o.name, o.res.buffer); }
   $('#next3').onclick = () => go(4);
   finish(3);
 }
@@ -419,8 +479,9 @@ async function run4() {
     h += msg('info', `Format sama dengan file "${esc(tpl.name)}". POTONGAN diisi ${r.zeroText ? "teks '0'" : 'angka 0'} seperti format bulan lalu.`);
     h += `<div class="row" style="margin:8px 0 16px">${dlBtn('dl4' + k, 'Unduh ' + name)}</div>`;
   }
+  h += '<div class="simpan-info"></div>';
   $('#out4').innerHTML = h;
-  for (const o of out) $('#dl4' + o.k).onclick = () => download(o.res.buffer, o.name);
+  for (const o of out) { $('#dl4' + o.k).onclick = () => download(o.res.buffer, o.name); simpanHasil(o.k === 'PNS' ? 'FMTPNS' : 'FMTP3K', o.name, o.res.buffer); }
   finish(4);
 }
 $('#run4').onclick = () => busy(4, run4);
