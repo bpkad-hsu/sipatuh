@@ -352,10 +352,12 @@ async function buildDataTpp(templateBuf, gab, sp2dFiles, month) {
   const fillMaster = (name, rows) => {
     const ws = wb.getWorksheet(name); if (!ws) throw new Error(`Sheet "${name}" tidak ada di template Data TPP.`);
     clearRows(ws, 2);
-    rows.forEach((r, i) => { const rr = i + 2; ws.getRow(rr).values = [i + 1, r.nip, r.nama, r.bruto, r.bpjs, r.pph, r.bayar, r.skpd, null, { formula: `D${rr}-F${rr}` }]; });
-    styleHeader(ws, 1, 1, 8); styleHeader(ws, 1, 10, 10);
+    rows.forEach((r, i) => { const rr = i + 2; ws.getRow(rr).values = [i + 1, r.nip, r.nama, r.bruto, r.bpjs, r.pph, r.bayar, r.skpd]; });
+    // Kolom BRUTO UNTUK BPJS tidak lagi di sini (sudah ada file LAPORAN BPJS tersendiri, permintaan Vard 3 Des 2026)
+    ws.getRow(1).getCell(1).value = 'NO';
+    for (const c of [9, 10]) { const h = ws.getRow(1).getCell(c); h.value = null; h.style = {}; ws.getColumn(c).width = 10; }
+    styleHeader(ws, 1, 1, 8);
     styleBody(ws, 2, rows.length + 1, 1, 8, [4, 5, 6, 7], [2]);
-    styleBody(ws, 2, rows.length + 1, 10, 10, [10]);
     ws.views = [{ state: 'frozen', ySplit: 1 }];
     ws.autoFilter = { from: 'A1', to: `H${rows.length + 1}` };
   };
@@ -644,7 +646,10 @@ async function buildUpload(templateBuf, rows, year, month) {
 //   ORANYE: BPJS lebih dari 1% (lebih potong, tidak merugikan pegawai) atau tanpa data gaji (batas Rp12 jt belum pasti).
 // gaji: { nip: { nama, dasar } } dari SIPATUH (dasar = gaji pokok + tunjangan dasar BPJS), atau null.
 function namaMirip(a, b) { // true bila nama sama/beda ejaan saja (gelar diabaikan); false bila benar-benar orang lain
-  const bersih = x => String(x || '').toUpperCase().split(',')[0].replace(/\b(DR|DRS|DRA|DRG|IR|H|HJ|APT|NS)\b\.?/g, ' ').replace(/[^A-Z]/g, '');
+  const bersih = x => { let s = String(x || '').toUpperCase().split(',')[0];
+    for (let i = 0; i < 3; i++) s = s.replace(/\s+(S|A|M|D)\.\s?[A-Z]{1,5}(\.\s?[A-Z]{1,5})*\.?\s*$/, ''); // gelar di belakang tanpa koma: "ARIFIN S.Ag"
+    s = s.replace(/\b(MUHAMMAD|MUAHAMMAD|MUHAMAD|MUHAMMMAD|MOH|MOHD|MOHAMMAD|MOHAMAD)\b\.?/g, 'M ');
+    return s.replace(/\b(DR|DRS|DRA|DRG|IR|H|HJ|APT|NS)\b\.?/g, ' ').replace(/[^A-Z]/g, ''); };
   const A = bersih(a), B = bersih(b); if (!A || !B) return true; if (A === B || A.includes(B) || B.includes(A)) return true;
   const bi = x => { const m = new Map(); for (let i = 0; i < x.length - 1; i++) { const k = x.slice(i, i + 2); m.set(k, (m.get(k) || 0) + 1); } return m; };
   const ma = bi(A), mb = bi(B); let sama = 0; for (const [k, v] of ma) sama += Math.min(v, mb.get(k) || 0);
@@ -659,11 +664,17 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji) {
   const rep = { PNS: nol(), P3K: nol(), merah: 0, oranye: 0, masalah: [], adaGaji: !!gaji };
   const daftar = (skpdOrder && skpdOrder.length ? skpdOrder.slice() : ORDER.slice());
   const per = {}, hitungNip = {};
-  for (const k of ['PNS', 'P3K']) for (const r of (gab[k] || [])) hitungNip[r.nip] = (hitungNip[r.nip] || 0) + 1;
+  // Baris TPP 0 (BPJS juga 0) tidak masuk laporan BPJS. Pegawai dengan TPP dari 2 SKPD tetap 2 baris (keputusan Vard 3 Des 2026),
+  // tetapi batas Rp12 jt dan cek kurang/lebih potong dihitung gabungan per NIP.
+  const ada = r => ((r.bruto || 0) - (r.pph || 0)) !== 0 || (r.bpjs || 0) !== 0;
+  const gabNip = {}, sisaNip = {};
+  for (const k of ['PNS', 'P3K']) for (const r of (gab[k] || [])) { if (!ada(r)) continue; const nip = String(r.nip || '');
+    hitungNip[nip] = (hitungNip[nip] || 0) + 1; const x = gabNip[nip] = gabNip[nip] || { dasar: 0, bpjs: 0, skpd: [] };
+    x.dasar += (r.bruto || 0) - (r.pph || 0); x.bpjs += r.bpjs || 0; x.skpd.push(r.skpd); }
   const R = wb.addWorksheet('REKAP PER SKPD', { views: [{ state: 'frozen', ySplit: 4 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
   const akhirData = {};
   for (const k of ['PNS', 'P3K']) {
-    const rows = gab[k] || [];
+    const rows = (gab[k] || []).filter(ada);
     const ws = wb.addWorksheet('DATA ' + k, { views: [{ state: 'frozen', ySplit: 1 }] });
     ws.properties.tabColor = { argb: k === 'PNS' ? 'FF4472C4' : 'FF70AD47' };
     ws.getRow(1).values = ['NO', 'NIK/NIP', 'NAMA', 'SKPD', 'BRUTO (Rp)', 'PPH 21 (Rp)', 'BRUTO UNTUK BPJS (BRUTO - PPH21)', 'BPJS (Rp)', 'BPJS SEHARUSNYA (1%)', 'CEK'];
@@ -671,13 +682,19 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji) {
     rows.forEach((r, i) => {
       const n = i + 2, dasar = (r.bruto || 0) - (r.pph || 0), bpjs = r.bpjs || 0, nip = String(r.nip || '');
       const g = gaji ? gaji[nip] : null, batas = g ? Math.max(0, 12000000 - (g.dasar || 0)) : 12000000;
-      const harus = Math.round(Math.min(Math.max(dasar, 0), batas) * 0.01), merah = [], oranye = [];
+      const dua = hitungNip[nip] > 1, G = gabNip[nip];
+      const sisa = dua ? (sisaNip[nip] === undefined ? batas : sisaNip[nip]) : batas;
+      const harus = Math.round(Math.min(Math.max(dasar, 0), sisa) * 0.01), merah = [], oranye = [];
+      if (dua) sisaNip[nip] = Math.max(0, sisa - Math.max(dasar, 0));
       if (!/^\d{18}$/.test(nip)) merah.push('NIP bukan 18 angka');
-      if (hitungNip[nip] > 1) merah.push('NIP GANDA (' + hitungNip[nip] + ' baris)');
+      if (dua) oranye.push('TPP dari ' + hitungNip[nip] + ' SKPD (' + G.skpd.join(' + ') + '): batas Rp12 jt & BPJS dicek gabungan');
       if (gaji && /^\d{18}$/.test(nip) && !g) merah.push('NIP tidak ada di data gaji ' + BLG + ' (salah ketik / pensiun / pindah?)');
       if (g && !namaMirip(r.nama, g.nama)) merah.push('NAMA LAIN: di file SKPD "' + r.nama + '", di data gaji NIP ini milik ' + g.nama + ' (NIP salah?)');
       if (dasar < 0) merah.push('Bruto untuk BPJS minus');
       else if (dasar === 0) { if (bpjs) merah.push('BPJS dipotong padahal TPP 0'); }
+      else if (dua) { const hT = Math.round(Math.min(Math.max(G.dasar, 0), batas) * 0.01);
+        if (G.bpjs - hT < -1) merah.push('BPJS KURANG ' + fmt(hT - G.bpjs) + ' gabungan ' + hitungNip[nip] + ' SKPD (dipotong ' + fmt(G.bpjs) + ', seharusnya ' + fmt(hT) + ')');
+        else if (G.bpjs - hT > 1) oranye.push('BPJS lebih ' + fmt(G.bpjs - hT) + ' gabungan ' + hitungNip[nip] + ' SKPD (lebih potong)'); }
       else if (!bpjs) merah.push('BPJS 0 padahal TPP dibayar');
       else if (bpjs - harus < -1) merah.push('BPJS KURANG ' + fmt(harus - bpjs) + ' (seharusnya ' + fmt(harus) + ')');
       else if (bpjs - harus > 1) oranye.push('BPJS lebih ' + fmt(bpjs - harus) + ' dari 1% (lebih potong)');
