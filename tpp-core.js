@@ -297,7 +297,7 @@ async function buildGabungan(files, prevBuf, opt) {
 }
 
 // ================= SIPD REGISTER SP2D =================
-const SP2D_RE = /(\d{2}\.\d{2}\/\d{2}\.\d\/\d+\/(LS|GU|UP|TU|GJ)\/[\d.]+\/[A-Z]+\/\d+\/\d{4})(.*?)\b(LS|GU|UP|TU|GJ)\s*Rp\s*([\d.]+),\d\d\s*Rp\s*([\d.]+),\d\d/g;
+const SP2D_RE = /(\d{2}\.\d{2}\/\d{2}\.\d\/\d+\/(LS|GU|UP|TU|GJ)\/[\d.]+\/[A-Z][A-Z0-9]*\/\d+\/\d{4})(.*?)\b(LS|GU|UP|TU|GJ)\s*Rp\s*([\d.]+),\d\d\s*Rp\s*([\d.]+),\d\d/g;
 function parseSp2dText(text) {
   let t = text.replace(/\s+/g, ' ');
   t = t.replace(/\s*\/\s*/g, '/').replace(/Rp\s+/g, 'Rp').replace(/No \. Tanggal SP ?2 ?D.*?Bruto Potongan/g, ' ').replace(/(\d)\s+\.(\d)/g, '$1.$2');
@@ -306,7 +306,7 @@ function parseSp2dText(text) {
   while ((m = SP2D_RE.exec(t))) rows.push({ nomor: m[1], ket: m[3].trim(), jenis: m[4], bruto: Number(m[5].replace(/\./g, '')), potongan: Number(m[6].replace(/\./g, '')) });
   return rows;
 }
-function isTpp(ket) { return /tunjangan|penghasilan|\bTPP\b/i.test(ket) && !/honor|ganti uang|tunjangan profesi|carry over/i.test(ket); }
+function isTpp(ket) { return /tunjangan|penghasilan|\bTPP\b/i.test(ket) && !/honor|ganti uang|tunjangan profesi|carry over|iuran/i.test(ket); }
 async function readSp2d(file) { // file: {name, buffer}; PDF atau Excel
   let text = '';
   if (/\.pdf$/i.test(file.name)) {

@@ -165,7 +165,7 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="tpp-core.js?v=1.9"></script>
+<script src="tpp-core.js?v=1.9g"></script>
 <script>
 (function(){
 'use strict';
@@ -436,7 +436,11 @@ async function run2() {
   let h = tiles([['Pegawai PNS', fmt(gab.PNS.length)], ['Pegawai P3K', fmt(gab.P3K.length)], ['SKPD BENAR', `${rows.length - bad.length} / ${rows.length}`], ['SKPD belum lapor', fmt(r.skpdStatus.filter(x => x.status === 'BELUM').length)]]);
   if (!sp.length) h += msg('warn', 'Register SP2D belum dipilih, jadi kolom I-K di sheet CEK SP2D SIPD dikosongkan. Pilih file SP2D lalu klik lagi.');
   else if (!bad.length) h += msg('ok', 'Semua SKPD BENAR: rekap SKPD sama dengan SP2D SIPD.');
-  else h += msg('bad', `<b>${bad.length} SKPD belum cocok dengan SP2D:</b> ${bad.map(x => esc(x.skpd)).join(', ')}. Lihat tabel di bawah.`);
+  else {
+    const tiada = bad.filter(x => x.cek === 'TIDAK ADA SP2D'), beda = bad.filter(x => x.cek !== 'TIDAK ADA SP2D');
+    if (tiada.length) h += msg('bad', `<b>SP2D TPP ${p.M} tidak ditemukan untuk ${tiada.length} SKPD:</b> ${tiada.map(x => esc(x.skpd)).join(', ')}.<br>Kemungkinan register SP2D yang dipilih belum mencakup tanggal terbit SP2D-nya (file dipilih: ${sp.map(f => esc(f.name)).join(', ')}), atau SKPD itu belum mencairkan TPP ${p.M}. Tambahkan file register tanggal lain (boleh pilih beberapa file sekaligus), lalu klik lagi.`);
+    if (beda.length) h += msg('bad', `<b>${beda.length} SKPD belum cocok dengan SP2D:</b> ${beda.map(x => esc(x.skpd)).join(', ')}. Lihat tabel di bawah.`);
+  }
   if (r.unmatchedSp2d.length) h += msg('warn', `<b>${r.unmatchedSp2d.length} SP2D TPP tidak dikenali SKPD-nya</b>, tidak ikut dihitung:<ul style="margin:4px 0 0;padding-left:18px">` + r.unmatchedSp2d.map(x => `<li>${esc(x.nomor)}: ${esc(x.ket)} (Rp${fmt(x.bruto)})</li>`).join('') + '</ul>');
   const gj = await ambilGajiCek(p.y, p.m);
   const bp = await T.buildBpjs(gab, p.m, p.y, r.xxx.map(x => x.skpd), gj.map, gj.bulan), nameB = `LAPORAN BPJS TPP ${p.M} ${p.y}.xlsx`;
