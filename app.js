@@ -158,33 +158,59 @@
 
   /** File TPP: template aplikasi (NIP, NAMA, NILAI TPP, BPJS, PPH 21) atau format MASTER (NIK/NIP, NAMA, BRUTO, BPJS, PPH 21, DIBAYARKAN, SKPD). */
   function parseTpp(wb, simpanRusak) {
-    var hasil = [], rusak = 0, adaPph = false, dilewati = [];
+    var hasil = [], rusak = 0, adaPph = false, dilewati = [], komponen = [], sheetLewat = [];
+    // Sheet gabungan, mis. "PNS (F)+(J)" = Februari + Januari terlambat. Sheet "PNS (F)" dan "PNS (J)" hanya rinciannya.
+    var dasar = function (nm) { return String(nm).toUpperCase().replace(/\(.*$/, '').replace(/\s+/g, ' ').trim(); };
+    var gab = {}; wb.SheetNames.forEach(function (nm) { var m = String(nm).toUpperCase().match(/\(([A-Z]+)\)\s*\+\s*\(([A-Z]+)\)/); if (m) gab[dasar(nm)] = [m[1], m[2]]; });
+    var peranSheet = function (nm) { var u = String(nm).toUpperCase(), g = gab[dasar(nm)]; if (!g || /\+/.test(u)) return 'pakai';
+      var m = u.match(/\(([A-Z]+)\)\s*$/); return m && g.indexOf(m[1]) >= 0 ? m[1] : 'pakai'; };
+    var reThr = /THR|GAJI\s*-?\s*13|KE\s*-?\s*13/i;
+    var adaBulanan = wb.SheetNames.some(function (nm) { return !reThr.test(nm) && !/REKAP/i.test(nm); });
     wb.SheetNames.forEach(function (nm) {
       var rows = barisSheet(wb.Sheets[nm]);
-      var k = cariKepala(rows, function (c) { return /NIP/.test(c); }); if (k < 0) return;
+      if (adaBulanan && reThr.test(nm)) { sheetLewat.push(nm + ' (THR/gaji 13, bukan TPP bulanan)'); return; }
+      var k = cariKepala(rows, function (c) { return /NIP/.test(c); });
+      var nipTanpaJudul = -1;
+      if (k < 0) { // judul kolom NIP kosong (mis. Diskan P3K Agustus): cari baris judul NAMA + BRUTO, NIP = kolom berisi angka 18 digit
+        k = cariKepala(rows, function (c) { return /^(NILAI )?BR[UO]TO/.test(c); }); if (k < 0) return;
+        for (var j = 0; j < rows[k].length && nipTanpaJudul < 0; j++) { var cnt = 0; for (var q = k + 1; q < Math.min(rows.length, k + 8); q++) if (/^\d{18}$/.test(nipTeks(rows[q][j]).nip)) cnt++; if (cnt >= 1) nipTanpaJudul = j; }
+        if (nipTanpaJudul < 0) return;
+      }
       var h = rows[k].map(function (c) { return String(c).replace(/\s+/g, ' ').trim().toUpperCase(); });
+      if (nipTanpaJudul >= 0) h[nipTanpaJudul] = 'NIP';
+      if (h.filter(function (c) { return /NIP/.test(c); }).length > 1) { sheetLewat.push(nm + ' (lembar kerja: kolom NIP lebih dari satu)'); return; }
+      var peran = peranSheet(nm); if (peran !== 'pakai') sheetLewat.push(nm + ' (rincian, sudah termasuk di sheet gabungan)');
       var cari = function (re, kecuali) { for (var i = 0; i < h.length; i++) if (re.test(h[i]) && !(kecuali && kecuali.test(h[i]))) return i; return -1; };
-      var I = { nip:cari(/NIP/), nama:cari(/NAMA/), nilai:cari(/NILAI TPP|TPP SEBELUM/), bruto:cari(/^BRUTO/, /BPJS/), bpjs:cari(/BPJS/, /BRUTO/), pph:cari(/PPH/), skpd:cari(/SKPD/) };
+      var I = { nip:cari(/NIP/), nama:cari(/NAMA/), nilai:cari(/NILAI TPP|TPP SEBELUM/), bruto:cari(/^(NILAI )?BR[UO]TO/, /BPJS/), bpjs:cari(/BPJS/, /BRUTO/), pph:cari(/PPH/), skpd:cari(/SKPD/) };
       if (I.nilai < 0 && I.bruto < 0) return;
+      I.bayar = cari(/DIBAYAR|DITERIMA|BERSIH/);
+      var lewatTotal = false, nipSheet = {}, adaBayar = false, mulaiSheet = hasil.length;
       for (var i = k + 1; i < rows.length; i++) {
         var r = rows[i], n = nipTeks(r[I.nip]);
+        if (lewatTotal && nipSheet[n.nip]) { sheetLewat.push(nm + ' baris ' + (i + 1) + ' (' + String(r[I.nama] || '').trim() + ': hitungan coretan di bawah TOTAL, NIP sudah ada di atas)'); continue; }
         if (!/^\d{18}$/.test(n.nip) && !/^[A-Z]{2}\d+/.test(n.nip)) {
-          if (/^(SUB\s*)?(TOTAL|JUMLAH)/i.test(n.nip) || /^(SUB\s*)?(TOTAL|JUMLAH)/i.test(String(r[0] || '').trim())) continue; // baris total di bawah tabel
+          if (/^(SUB\s*)?(TOTAL|JUMLAH)/i.test(n.nip) || /^(SUB\s*)?(TOTAL|JUMLAH)/i.test(String(r[0] || '').trim())) { lewatTotal = true; continue; } // baris total di bawah tabel
           if (simpanRusak && String(r[I.nama] || '').trim() && !/^(SUB\s*)?(TOTAL|JUMLAH)/i.test(String(r[I.nama]).trim())) {
             var pph0 = I.pph >= 0 ? num(r[I.pph]) : 0;
-            hasil.push({ nip:/^\d+$/.test(n.nip) ? n.nip : '', nipFile:n.nip, nama:String(r[I.nama]).replace(/\s+/g, ' ').trim(), nilai:I.nilai >= 0 ? num(r[I.nilai]) : num(r[I.bruto]) - pph0, bpjs:I.bpjs >= 0 ? num(r[I.bpjs]) : 0, pphFile:pph0, skpd:I.skpd >= 0 ? String(r[I.skpd]).trim() : '', sheet:nm });
+            (peran === 'pakai' ? hasil : komponen).push({ nip:/^\d+$/.test(n.nip) ? n.nip : '', nipFile:n.nip, nama:String(r[I.nama]).replace(/\s+/g, ' ').trim(), nilai:I.nilai >= 0 ? num(r[I.nilai]) : num(r[I.bruto]) - pph0, bpjs:I.bpjs >= 0 ? num(r[I.bpjs]) : 0, pphFile:pph0, skpd:I.skpd >= 0 ? String(r[I.skpd]).trim() : '', sheet:nm, kode:peran });
             continue;
           }
+          if (peran !== 'pakai') continue;
           if (n.nip || String(r[I.nama] || '').trim()) dilewati.push('Baris ' + (i + 1) + ' (' + nm + '): NIP "' + esc(n.nip || '(kosong)') + '" ' + esc(String(r[I.nama] || '')));
           continue;
         }
-        if (n.rusak) rusak++;
-        var pph = I.pph >= 0 ? num(r[I.pph]) : 0; if (I.pph >= 0 && String(r[I.pph]) !== '') adaPph = true;
+        var pph = I.pph >= 0 ? num(r[I.pph]) : 0;
         var nilai = I.nilai >= 0 ? num(r[I.nilai]) : num(r[I.bruto]) - pph;
-        hasil.push({ nip:n.nip, nama:String(r[I.nama] || '').replace(/\s+/g, ' ').trim(), nilai:nilai, bpjs:I.bpjs >= 0 ? num(r[I.bpjs]) : 0, pphFile:pph, skpd:I.skpd >= 0 ? String(r[I.skpd]).trim() : '', rusakAngka:n.rusak, sheet:nm });
+        if (peran !== 'pakai') { komponen.push({ nip:n.nip, nilai:nilai, bpjs:I.bpjs >= 0 ? num(r[I.bpjs]) : 0, pphFile:pph, sheet:nm, kode:peran }); continue; }
+        if (n.rusak) rusak++; if (I.pph >= 0 && String(r[I.pph]) !== '') adaPph = true;
+        nipSheet[n.nip] = true;
+        hasil.push({ nip:n.nip, nama:String(r[I.nama] || '').replace(/\s+/g, ' ').trim(), nilai:nilai, bpjs:I.bpjs >= 0 ? num(r[I.bpjs]) : 0, pphFile:pph, skpd:I.skpd >= 0 ? String(r[I.skpd]).trim() : '', rusakAngka:n.rusak, sheet:nm,
+          bayarFile:I.bayar >= 0 ? num(r[I.bayar]) : null }); // sel kosong = 0 (mis. Setda Okt: TPP tidak dibayar tapi bruto & PPh terisi)
+        if (I.bayar >= 0 && num(r[I.bayar])) adaBayar = true;
       }
+      if (!adaBayar) for (var z = mulaiSheet; z < hasil.length; z++) hasil[z].bayarFile = null;
     });
-    return { rows:hasil, nipAngka:rusak, adaPph:adaPph, dilewati:dilewati };
+    return { rows:hasil, nipAngka:rusak, adaPph:adaPph, dilewati:dilewati, komponen:komponen, sheetLewat:sheetLewat };
   }
 
   function unduhXlsx(namaFile, sheets) {
@@ -1143,22 +1169,25 @@
   }
   function pilihTppMassal(files, lewat) {
     $('mHasil').innerHTML = '';
-    jalan('Menyiapkan…', Promise.all([muatSkrip('tpp-core.js', 'TPP'), api('daftarSkpd')])).then(function (x) {
+    jalan('Menyiapkan…', Promise.all([muatSkrip('tpp-core.js?v=1.8k', 'TPP'), api('daftarSkpd')])).then(function (x) {
       var daftar = x[1].skpd, T = window.TPP;
       var tebak = files.map(function (f) { var l = T.labelFor(f.name.replace(/\.[^.]+$/, '')); return daftar.indexOf(l) >= 0 ? l : ''; });
       var pakai = {}; tebak.forEach(function (l) { if (l) pakai[l] = (pakai[l] || 0) + 1; });
       var belum = daftar.filter(function (d) { return !pakai[d]; });
       $('mPeta').innerHTML = '<h3>' + files.length + ' file dipilih</h3><div class="tabel"><table><thead><tr><th>File</th><th>SKPD</th></tr></thead><tbody>' +
-        files.map(function (f, i) { return '<tr><td>' + esc(f.name) + '</td><td><select class="mSkpd" data-i="' + i + '"><option value="">— pilih SKPD —</option>' + opsi(daftar, tebak[i]) + '</select>' +
+        files.map(function (f, i) { return '<tr><td>' + esc(f.name) + '</td><td><select class="mSkpd" data-i="' + i + '"><option value="">— pilih SKPD —</option><option value="__LEWAT__">— lewati, jangan disimpan —</option>' + opsi(daftar, tebak[i]) + '</select>' +
           (pakai[tebak[i]] > 1 ? ' <b style="color:#b00">dobel</b>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
         (lewat && lewat.length ? '<div class="info">Dilewati karena bukan file Excel: ' + lewat.map(esc).join(', ') + '</div>' : '') +
         (belum.length ? '<div class="peringatan"><b>' + belum.length + ' SKPD tidak ada filenya:</b> ' + belum.map(esc).join(', ') + '. Data SKPD ini di SIPATUH (kalau sudah ada) tidak berubah.</div>' : '') +
         '<div class="baris"><button id="mProses">Baca, betulkan NIP & hitung</button></div>';
       $('mProses').onclick = function () {
-        var skpd = Array.prototype.map.call(document.querySelectorAll('.mSkpd'), function (s) { return s.value; });
-        if (skpd.some(function (v) { return !v; })) return alert('Masih ada file yang belum dipilih SKPD-nya.');
-        var dob = skpd.filter(function (v, i) { return skpd.indexOf(v) !== i; }); if (dob.length) return alert('Satu SKPD hanya boleh satu file. Dobel: ' + dob.join(', '));
-        prosesTppMassal(files, skpd);
+        var skpd0 = Array.prototype.map.call(document.querySelectorAll('.mSkpd'), function (s) { return s.value; });
+        if (skpd0.some(function (v) { return !v; })) return alert('Masih ada file yang belum dipilih SKPD-nya (atau pilih "lewati").');
+        var files2 = files.filter(function (f, i) { return skpd0[i] !== '__LEWAT__'; }), skpd = skpd0.filter(function (v) { return v !== '__LEWAT__'; });
+        if (!files2.length) return alert('Semua file dilewati.');
+        var dob = skpd.filter(function (v, i) { return skpd.indexOf(v) !== i; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+        if (dob.length && !confirm('SKPD ini punya lebih dari satu file: ' + dob.join(', ') + '.\n\nFile yang isinya sama persis akan dilewati. File lain DIJUMLAHKAN per NIP (misalnya TPP bulan lalu yang terlambat dibayar atau kekurangan TPP), jadi tiap NIP tetap satu baris.\n\nLanjut?')) return;
+        prosesTppMassal(files2, skpd);
       };
     }).catch(function (e) { pesan($('mHasil'), 'galat', esc(e.message)); });
   }
@@ -1166,22 +1195,55 @@
   function prosesTppMassal(files, skpdFile) {
     var bln = Number($('mBln').value), jns = $('mJns').value, mode = $('mMode').value, caraBpjs = $('mBpjs').value;
     var perFile = [], semua = [], perbaikan = [], gagal = [], indeks = null, bulanGaji = 0;
+    var samaPersis = [], digabung = [], sudahTermasuk = [], lembarLewat = [], dibaca = [];
     var bacaSemua = files.reduce(function (pr, f, i) { return pr.then(function () { return bacaFile(f).then(function (wb) {
-      var d = parseTpp(wb, true), sk = skpdFile[i], rek = bacaRekapSkpd(wb), t = { file:f.name, skpd:sk, n:d.rows.length, pns:0, p3k:0, bruto:0, bpjs:0, pph:0, bayar:0, rekap:rek };
-      d.rows.forEach(function (r) { r.skpd = sk; r.file = f.name; var br = r.nilai + r.pphFile; t.bruto += br; t.bpjs += r.bpjs; t.pph += r.pphFile; t.bayar += br - r.bpjs - r.pphFile;
-        if (/P3K|PPPK/i.test(r.sheet || '')) t.p3k++; else t.pns++; semua.push(r); });
-      t.cek = !rek ? 'TIDAK ADA REKAP' : (Math.abs(rek.bruto - t.bruto) < 1 && Math.abs(rek.bpjs - t.bpjs) < 1 && Math.abs(rek.pph - t.pph) < 1 && Math.abs(rek.bayar - t.bayar) < 1) ? 'BENAR' :
-        'BEDA: ' + ['bruto', 'bpjs', 'pph', 'bayar'].filter(function (k) { return Math.abs(rek[k] - t[k]) >= 1; }).map(function (k) { return ({ bruto:'Bruto', bpjs:'BPJS', pph:'PPh', bayar:'Dibayarkan' })[k] + ' rekap ' + rp(rek[k]) + ' vs rincian ' + rp(t[k]); }).join('; ');
-      perFile.push(t);
-    }); }); }, Promise.resolve());
+      dibaca.push({ f:f, d:parseTpp(wb, true), sk:skpdFile[i], rek:bacaRekapSkpd(wb) });
+    }); }); }, Promise.resolve()).then(function () {
+      var kunciAngka = function (r) { return r.nip + '|' + r.nilai + '|' + r.bpjs + '|' + r.pphFile; };
+      var sidik = {};
+      dibaca.forEach(function (x) {
+        var d = x.d, sk = x.sk, f = x.f;
+        (d.sheetLewat || []).forEach(function (t) { lembarLewat.push(f.name + ' › ' + t); });
+        var sid = sk + '|' + JSON.stringify(d.rows.map(function (r) { return [r.nip, r.nilai, r.bpjs, r.pphFile, r.sheet]; }));
+        if (sidik[sid]) { samaPersis.push(f.name + ' (sama persis dengan ' + sidik[sid] + ')'); return; }
+        // file kecil yang isinya sudah ada sebagai sheet rincian (mis. "(J)") di file lain SKPD yang sama: jangan dijumlah dua kali
+        var induk = dibaca.filter(function (y) { return y !== x && y.sk === sk && (y.d.komponen || []).length; }).filter(function (y) {
+          var ada = {}; y.d.komponen.forEach(function (r) { ada[r.nip] = true; });
+          var cocok = d.rows.filter(function (r) { return ada[r.nip]; }).length;
+          return d.rows.length && cocok >= Math.max(1, Math.ceil(d.rows.length * 0.9)); })[0]; // >=90% NIP-nya ada di sheet rincian file lain
+        if (induk) { sudahTermasuk.push(f.name + ' (sudah termasuk di sheet rincian ' + induk.f.name + ')'); return; }
+        sidik[sid] = f.name;
+        var t = { file:f.name, skpd:sk, n:d.rows.length, pns:0, p3k:0, bruto:0, bpjs:0, pph:0, bayar:0, rekap:x.rek };
+        d.rows.forEach(function (r) { r.skpd = sk; r.file = f.name; var br = r.nilai + r.pphFile; t.bruto += br; t.bpjs += r.bpjs; t.pph += r.pphFile; t.bayar += br - r.bpjs - r.pphFile;
+          if (/P3K|PPPK/i.test(r.sheet || '')) t.p3k++; else t.pns++; semua.push(r); });
+        var rek = x.rek, sama = function (a) { return Math.abs(rek.bruto - a.bruto) < 1 && Math.abs(rek.bpjs - a.bpjs) < 1 && Math.abs(rek.pph - a.pph) < 1 && Math.abs(rek.bayar - a.bayar) < 1; };
+        var perKode = {}; (d.komponen || []).forEach(function (r) { var a = perKode[r.kode] = perKode[r.kode] || { bruto:0, bpjs:0, pph:0, bayar:0 }, br = r.nilai + r.pphFile; a.bruto += br; a.bpjs += r.bpjs; a.pph += r.pphFile; a.bayar += br - r.bpjs - r.pphFile; });
+        // REKAP TOTAL SKPD sering hanya bulan ini, belum termasuk tambahan (mis. sheet "(J)" TPP Januari terlambat)
+        var tanpa = function (k) { var a = perKode[k]; return { bruto:t.bruto - a.bruto, bpjs:t.bpjs - a.bpjs, pph:t.pph - a.pph, bayar:t.bayar - a.bayar }; };
+        var kodeTambah = rek ? Object.keys(perKode).filter(function (k) { return sama(tanpa(k)); })[0] : null;
+        t.cek = !rek ? 'TIDAK ADA REKAP' : sama(t) ? 'BENAR' : kodeTambah ? 'BENAR (REKAP TOTAL belum termasuk tambahan sheet (' + kodeTambah + ') ' + rp(perKode[kodeTambah].bruto) + ')' :
+          'BEDA: ' + ['bruto', 'bpjs', 'pph', 'bayar'].filter(function (k) { return Math.abs(rek[k] - t[k]) >= 1; }).map(function (k) { return ({ bruto:'Bruto', bpjs:'BPJS', pph:'PPh', bayar:'Dibayarkan' })[k] + ' rekap ' + rp(rek[k]) + ' vs rincian ' + rp(t[k]); }).join('; ');
+        perFile.push(t);
+      });
+    });
     var H0;
     jalan('Membaca ' + files.length + ' file…', bacaSemua).then(function () { return betulkanNip(semua, bln); }).then(function (h) {
       H0 = h; perbaikan = h.perbaikan; gagal = h.gagal; indeks = h.indeks; bulanGaji = h.bulanGaji; var t = h.t;
-      var dipakai = semua.filter(function (r) { return /^\d{18}$/.test(r.nip); });
+      var dipakai = [], kunciG = {};
+      semua.filter(function (r) { return /^\d{18}$/.test(r.nip); }).forEach(function (r) {
+        var k = r.skpd + '|' + r.nip, a = kunciG[k];
+        if (a && a.file !== r.file && (a.files || [a.file]).indexOf(r.file) < 0) { // SKPD sama, file lain: jumlahkan
+          a.files = (a.files || [a.file]).concat(r.file); a.nilai += r.nilai; a.bpjs += r.bpjs; a.pphFile += r.pphFile; a.bayarFile = (a.bayarFile === null || a.bayarFile === undefined || r.bayarFile === null || r.bayarFile === undefined) ? null : a.bayarFile + r.bayarFile;
+          digabung.push(r.skpd + ': ' + (a.nama || r.nama) + ' (' + r.file + ')'); return; }
+        if (!a) kunciG[k] = r; dipakai.push(r); });
       var dilewati = gagal.filter(function (r) { return !/^\d{18}$/.test(r.nip); }).map(function (r) { return esc(r.skpd) + ': ' + esc(r.nama) + ' (NIP di file "' + esc(r.nipFile || '') + '") tidak ditemukan di data gaji, tidak ikut disimpan'; });
       var html = '<h3>Cek file per SKPD (' + perFile.length + ' file)</h3><div class="tabel"><table><thead><tr><th>SKPD</th><th>File</th><th>PNS</th><th>P3K</th><th>Bruto</th><th>Dibayarkan</th><th>Cek REKAP TOTAL</th></tr></thead><tbody>' +
         perFile.map(function (f) { return '<tr' + (/^BEDA/.test(f.cek) ? ' class="merah"' : '') + '><td>' + esc(f.skpd) + '</td><td>' + esc(f.file) + '</td><td class="n">' + rp(f.pns) + '</td><td class="n">' + rp(f.p3k) + '</td><td class="n">' + rp(f.bruto) + '</td><td class="n">' + rp(f.bayar) + '</td><td>' + esc(f.cek) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
         (indeks ? '' : '<div class="galat">Data gaji tahun ' + S.tahun + ' belum ada, jadi NIP tidak bisa dibetulkan otomatis. Unggah gaji induk dulu.</div>') +
+        (samaPersis.length ? '<div class="info"><b>Dilewati karena isinya sama persis dengan file lain:</b> ' + samaPersis.map(esc).join('; ') + '</div>' : '') +
+        (sudahTermasuk.length ? '<div class="info"><b>Dilewati karena sudah termasuk di file SKPD yang sama:</b> ' + sudahTermasuk.map(esc).join('; ') + '</div>' : '') +
+        (lembarLewat.length ? '<details class="info"><summary><b>' + lembarLewat.length + ' sheet tidak dihitung</b> (rincian dari sheet gabungan seperti "PNS (F)+(J)", atau lembar kerja)</summary>' + lembarLewat.map(esc).join('<br>') + '</details>' : '') +
+        (digabung.length ? '<details class="info"><summary><b>' + digabung.length + ' pegawai dijumlahkan dari file kedua SKPD yang sama</b> (TPP terlambat/kekurangan, tetap satu baris per NIP)</summary>' + digabung.map(esc).join('<br>') + '</details>' : '') +
         tabelPerbaikan(perbaikan, bulanGaji) +
         '<div class="baris"><button class="ke2" id="mLapor">Unduh daftar kesalahan per SKPD (untuk dikirim ke SKPD)</button></div>';
       var lapor = function () {
@@ -1191,7 +1253,14 @@
         gagal.forEach(function (r) { a.push([++no, r.skpd, r.file, r.nama, r.nipFile || r.nip || '', '', '', 'NIP tidak ditemukan di data gaji dan nama tidak cocok', 'Periksa NIP dan nama pegawai']); });
         var b = [['NO','SKPD','FILE','PNS','P3K','BRUTO RINCIAN','DIBAYARKAN RINCIAN','BRUTO REKAP','DIBAYARKAN REKAP','CEK']];
         perFile.forEach(function (f, i) { b.push([i + 1, f.skpd, f.file, f.pns, f.p3k, f.bruto, f.bayar, f.rekap ? f.rekap.bruto : '', f.rekap ? f.rekap.bayar : '', f.cek]); });
-        return [{ nama:'NIP SALAH', data:a, lebar:[5,28,34,28,22,22,28,46,50] }, { nama:'CEK REKAP TOTAL', data:b, lebar:[5,28,34,6,6,16,16,16,16,60] }];
+        var c = [['NO','SKPD','NAMA','NIP','ASN','TPP (SEBELUM PPH)','BPJS','PPH DI FILE','MASALAH','YANG PERLU DILAKUKAN SKPD']], nc = 0, info = [];
+        ((S.hasilTpp && S.hasilTpp.rows) || []).forEach(function (r) { (r.catatan || []).forEach(function (k) {
+          if (/^Tarif PPh/.test(k)) info.push([ r.skpd, r.nama, r.nip, r.asn, r.nilai, r.bpjs, r.pph, k, 'Info: cek golongan/tarif yang dipakai']);
+          else if (/^PPH JANGGAL/.test(k)) c.push([++nc, r.skpd, r.nama, r.nip, r.asn, r.nilai, r.bpjs, r.pph, k.replace(/^PPH JANGGAL: /, ''), 'Betulkan hitungan PPh di bulan berikutnya (selisih disesuaikan)']);
+          else if (/^DIBAYARKAN di file/.test(k)) c.push([++nc, r.skpd, r.nama, r.nip, r.asn, r.nilai, r.bpjs, r.pph, k, 'Jelaskan: TPP ditahan/tidak dibayar? Bila tidak dibayar, bruto & PPh harus 0']); }); });
+        info.forEach(function (x) { c.push([++nc].concat(x)); }); // info tarif/golongan di bawah, yang merah di atas
+        return [{ nama:'NIP SALAH', data:a, lebar:[5,28,34,28,22,22,28,46,50] }, { nama:'CEK REKAP TOTAL', data:b, lebar:[5,28,34,6,6,16,16,16,16,60] },
+          { nama:'PPH & DIBAYARKAN JANGGAL', data:c, lebar:[5,26,30,22,6,14,10,12,70,50] }];
       };
       S.hasilTpp = hitungTpp({ rows:dipakai, dilewati:dilewati, el:'mHasil', massal:{ html:html, lapor:lapor, jmlSkpd:perFile.length } }, t, bln, jns, mode, '__FILE__', 'BULANAN', caraBpjs);
       tampilHasilTpp(bln, jns);
@@ -1219,6 +1288,8 @@
         else if (r.nilai > sisaBatas) o.catatan.push('BPJS kena batas Rp12 jt (dasar gaji ' + rp(dasarGaji) + ')');
         if (r.bpjs && Math.abs(r.bpjs - o.bpjs) > 1) o.catatan.push('BPJS di file ' + rp(r.bpjs) + ', hitungan ' + rp(o.bpjs));
       }
+      if (r.bayarFile !== null && r.bayarFile !== undefined && Math.abs(r.nilai - r.bpjs - r.bayarFile) > 1)
+        o.catatan.push('DIBAYARKAN di file ' + rp(r.bayarFile) + ', seharusnya ' + rp(r.nilai - r.bpjs) + ' (bruto − BPJS − PPh): cek apakah TPP-nya ditahan/tidak dibayar');
       if (r.perbaikan) o.catatan.push('NIP DIPERBAIKI dari ' + (r.perbaikan.lama || '(kosong)') + ': ' + r.perbaikan.cara + (r.perbaikan.cek ? ' — mohon cek' : ''));
       if (!P[r.nip]) o.catatan.push(/000$/.test(r.nip) ? 'NIP TIDAK DITEMUKAN di data gaji: NIP berakhiran 000, kemungkinan rusak karena tersimpan sebagai angka di Excel (ketik ulang NIP sebagai teks)' : 'NIP TIDAK DITEMUKAN di data gaji tahun ini (cek salah ketik)');
       else if (!b.adaInduk) { var akhirG = 0; Object.keys(p.bulan).forEach(function (m) { if (p.bulan[m].adaInduk && Number(m) > akhirG) akhirG = Number(m); });
@@ -1233,7 +1304,21 @@
       Object.keys(b.tppPerJenis || {}).forEach(function (j) { if (j !== jns) { lainNilai += b.tppPerJenis[j].nilai; lainPph += b.tppPerJenis[j].pph; } });
       var terakhir = akhir !== 'BULANAN' && (bln === 12 || (p.berhenti && p.berhenti.bulan === bln));
       if (p.berhenti && p.berhenti.bulan < bln) o.catatan.push('Pegawai sudah ' + p.berhenti.status + ' (bulan ' + p.berhenti.bulan + ')');
-      if (mode === 'FILE') { o.pph = r.pphFile; o.metode = 'FILE'; o.catatan.push('Cara lama (final)'); }
+      if (mode === 'FILE') { o.pph = r.pphFile; o.metode = 'FILE'; o.catatan.push('Cara lama (final)');
+        // PPh tetap angka file (sudah dipotong & disetor SKPD); hanya ditandai.
+        // Merah: PPh tidak sama dengan 0%, 5% atau 15% dari TPP (salah hitung). Info: tarif PNS beda dengan golongan di data gaji.
+        if (r.nilai > 0) {
+          var cocokT = [0, 0.05, 0.15].filter(function (t) { return Math.abs(r.pphFile - Math.round(r.nilai * t)) <= 1; })[0];
+          if (cocokT === undefined) {
+            var dariBruto = [0.05, 0.15].filter(function (t) { return Math.abs(r.pphFile - Math.round((r.nilai + r.pphFile) * t)) <= 1; })[0];
+            o.catatan.push('PPH JANGGAL: PPh di file ' + rp(r.pphFile) + ' bukan 0/5/15% dari TPP ' + rp(r.nilai) +
+              (dariBruto ? '. Kemungkinan PPh ' + Math.round(dariBruto * 100) + '% dihitung dari bruto yang belum ditambah PPh (seharusnya ' + rp(Math.round(r.nilai * dariBruto)) + ')' : '') + '. Angka file tetap dipakai, tegur SKPD');
+          } else if (p.asn !== 'P3K' && P[r.nip]) {
+            var tgF = H.tarifGolongan(p.gol || '', p.asn);
+            if (tgF !== null && tgF !== cocokT) o.catatan.push('Tarif PPh ' + Math.round(cocokT * 100) + '% tidak sesuai golongan ' + p.gol + ' di data gaji (' + Math.round(tgF * 100) + '%): info, mungkin golongan baru naik');
+          }
+        }
+      }
       else if (mode === 'GOL') {
         var gol = p.gol || '', tg = H.tarifGolongan(gol, p.asn);
         o.metode = 'GOL'; o.tarif = tg;
@@ -1267,7 +1352,7 @@
       }
       o.brutoTpp = o.nilai + (o.pph || 0); o.dibayar = o.nilai - o.bpjs;
       o.tarifTeks = o.tarif === undefined || o.tarif === null ? '' : (o.tarif * 100).toFixed(2).replace('.', ',') + '%';
-      o.ket = o.catatan.join('; '); o._merah = o.catatan.some(function (c) { return /tidak ditemukan|TIDAK DITEMUKAN|GANDA|NAMA BEDA|di luar|LEBIH|sudah|cek|Golongan tidak/.test(c); });
+      o.ket = o.catatan.join('; '); o._merah = o.catatan.some(function (c) { return /tidak ditemukan|TIDAK DITEMUKAN|GANDA|NAMA BEDA|di luar|LEBIH|sudah|cek|Golongan tidak|DIBAYARKAN di file|PPH JANGGAL/.test(c); });
       o._fatal = o.catatan.some(function (c) { return /TIDAK DITEMUKAN|GANDA|NAMA BEDA/.test(c); });
       return o;
     });
