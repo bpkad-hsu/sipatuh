@@ -387,14 +387,12 @@ async function buildDataTpp(templateBuf, gab, sp2dFiles, month) {
   }
   const xx = wb.getWorksheet('XX');
   if (xx) { for (const c of [3, 4, 5, 6, 10, 11, 12, 13, 17, 18, 19, 20]) xx.getColumn(c).numFmt = ST.money; }
+  // Sheet STATUS LAPORAN SKPD tidak dipakai lagi (permintaan Vard 3 Des 2026): dihapus dari file. Status tetap dihitung untuk layar.
   const sk = wb.getWorksheet('SKPD');
-  if (sk) {
-    for (let r = 2; r <= sk.rowCount; r++) { const L = cv(sk.getRow(r).getCell(2).value); if (!L) continue; const st = sum.has(L) ? 'SUDAH' : 'BELUM'; sk.getRow(r).getCell(3).value = st; rep.skpdStatus.push({ skpd: L, status: st }); }
-    sk.addConditionalFormatting({ ref: 'C2:C60', rules: [
-      { type: 'containsText', operator: 'containsText', text: 'BELUM', style: { fill: ST.badFill, font: { color: { argb: 'FF9C0006' } } }, priority: 1 },
-      { type: 'containsText', operator: 'containsText', text: 'REVISI', style: { fill: ST.warnFill }, priority: 2 },
-      { type: 'containsText', operator: 'containsText', text: 'SUDAH', style: { fill: ST.okFill, font: { color: { argb: 'FF006100' } } }, priority: 3 }] });
-  }
+  const daftarSk = sk ? [] : rep.xxx.map(x => x.skpd);
+  if (sk) for (let r = 2; r <= sk.rowCount; r++) { const L = cv(sk.getRow(r).getCell(2).value); if (L) daftarSk.push(L); }
+  for (const L of daftarSk) rep.skpdStatus.push({ skpd: L, status: sum.has(L) ? 'SUDAH' : 'BELUM' });
+  if (sk) wb.removeWorksheet(sk.id);
   toNewNames(wb, 'data');
   for (const [n, c] of [['DATA PNS', 'FF4472C4'], ['DATA P3K', 'FF70AD47']]) { const w = wb.getWorksheet(n); if (w) w.properties.tabColor = { argb: c }; }
   return { buffer: await toBuffer(wb, true), report: rep };
@@ -638,6 +636,115 @@ async function buildUpload(templateBuf, rows, year, month) {
   return { buffer, report: { rows: rows.length, bruto: rows.reduce((s, x) => s + x.bruto, 0), pph: rows.reduce((s, x) => s + x.pph, 0), bayar: rows.reduce((s, x) => s + x.bayar, 0), zeroText } };
 }
 
-const API = { ORDER, KEYS, MONTHS, labelFor, sipdLabel, buildGabungan, readGabunganWb, loadWb, buildDataTpp, readDataTppMasters, readSp2d, aggregateSp2d, parseSp2dText, buildPencocokan, readPencocokanRows, buildUpload, fmt, nn, sim };
+
+// ---------- LAPORAN BPJS (permintaan Vard 3 Des 2026) ----------
+// Satu file: REKAP PER SKPD, DATA PNS, DATA P3K, PERLU DICEK. BRUTO UNTUK BPJS = BRUTO - PPH 21 (= TPP yang dibayar sebelum pajak).
+// Data BPJS harus benar (salah = BPJS pegawai bisa nonaktif), jadi tiap pegawai dicek:
+//   MERAH : NIP bukan 18 angka, NIP ganda, NIP tidak ada di data gaji, nama beda dengan data gaji, BPJS 0/kurang dari 1%.
+//   ORANYE: BPJS lebih dari 1% (lebih potong, tidak merugikan pegawai) atau tanpa data gaji (batas Rp12 jt belum pasti).
+// gaji: { nip: { nama, dasar } } dari SIPATUH (dasar = gaji pokok + tunjangan dasar BPJS), atau null.
+function namaMirip(a, b) { // true bila nama sama/beda ejaan saja (gelar diabaikan); false bila benar-benar orang lain
+  const bersih = x => String(x || '').toUpperCase().split(',')[0].replace(/\b(DR|DRS|DRA|DRG|IR|H|HJ|APT|NS)\b\.?/g, ' ').replace(/[^A-Z]/g, '');
+  const A = bersih(a), B = bersih(b); if (!A || !B) return true; if (A === B || A.includes(B) || B.includes(A)) return true;
+  const bi = x => { const m = new Map(); for (let i = 0; i < x.length - 1; i++) { const k = x.slice(i, i + 2); m.set(k, (m.get(k) || 0) + 1); } return m; };
+  const ma = bi(A), mb = bi(B); let sama = 0; for (const [k, v] of ma) sama += Math.min(v, mb.get(k) || 0);
+  return (2 * sama) / (A.length - 1 + B.length - 1) >= 0.5;
+}
+async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji) {
+  const wb = new ExcelJS.Workbook(); wb.creator = 'SIPATUH BPKAD HSU';
+  const BLN = MONTHS[month - 1] || '', BLG = bulanGaji ? (MONTHS[bulanGaji - 1] || '') : '';
+  const fill = c => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: c } });
+  const MERAH = fill('FFFFC7CE'), ORANYE = fill('FFFFE5CC'), hijau = fill('FF70AD47');
+  const nol = () => ({ n: 0, dasar: 0, bpjs: 0 });
+  const rep = { PNS: nol(), P3K: nol(), merah: 0, oranye: 0, masalah: [], adaGaji: !!gaji };
+  const daftar = (skpdOrder && skpdOrder.length ? skpdOrder.slice() : ORDER.slice());
+  const per = {}, hitungNip = {};
+  for (const k of ['PNS', 'P3K']) for (const r of (gab[k] || [])) hitungNip[r.nip] = (hitungNip[r.nip] || 0) + 1;
+  const R = wb.addWorksheet('REKAP PER SKPD', { views: [{ state: 'frozen', ySplit: 4 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+  const akhirData = {};
+  for (const k of ['PNS', 'P3K']) {
+    const rows = gab[k] || [];
+    const ws = wb.addWorksheet('DATA ' + k, { views: [{ state: 'frozen', ySplit: 1 }] });
+    ws.properties.tabColor = { argb: k === 'PNS' ? 'FF4472C4' : 'FF70AD47' };
+    ws.getRow(1).values = ['NO', 'NIK/NIP', 'NAMA', 'SKPD', 'BRUTO (Rp)', 'PPH 21 (Rp)', 'BRUTO UNTUK BPJS (BRUTO - PPH21)', 'BPJS (Rp)', 'BPJS SEHARUSNYA (1%)', 'CEK'];
+    styleHeader(ws, 1, 1, 10); ws.getRow(1).getCell(7).fill = hijau;
+    rows.forEach((r, i) => {
+      const n = i + 2, dasar = (r.bruto || 0) - (r.pph || 0), bpjs = r.bpjs || 0, nip = String(r.nip || '');
+      const g = gaji ? gaji[nip] : null, batas = g ? Math.max(0, 12000000 - (g.dasar || 0)) : 12000000;
+      const harus = Math.round(Math.min(Math.max(dasar, 0), batas) * 0.01), merah = [], oranye = [];
+      if (!/^\d{18}$/.test(nip)) merah.push('NIP bukan 18 angka');
+      if (hitungNip[nip] > 1) merah.push('NIP GANDA (' + hitungNip[nip] + ' baris)');
+      if (gaji && /^\d{18}$/.test(nip) && !g) merah.push('NIP tidak ada di data gaji ' + BLG + ' (salah ketik / pensiun / pindah?)');
+      if (g && !namaMirip(r.nama, g.nama)) merah.push('NAMA LAIN: di file SKPD "' + r.nama + '", di data gaji NIP ini milik ' + g.nama + ' (NIP salah?)');
+      if (dasar < 0) merah.push('Bruto untuk BPJS minus');
+      else if (dasar === 0) { if (bpjs) merah.push('BPJS dipotong padahal TPP 0'); }
+      else if (!bpjs) merah.push('BPJS 0 padahal TPP dibayar');
+      else if (bpjs - harus < -1) merah.push('BPJS KURANG ' + fmt(harus - bpjs) + ' (seharusnya ' + fmt(harus) + ')');
+      else if (bpjs - harus > 1) oranye.push('BPJS lebih ' + fmt(bpjs - harus) + ' dari 1% (lebih potong)');
+      if (!g && gaji === null) oranye.push('Tanpa data gaji: batas Rp12 jt belum dicek');
+      if (g && dasar > batas) oranye.push('Kena batas Rp12 jt bersama gaji (dasar gaji ' + fmt(g.dasar) + ')');
+      const ket = merah.concat(oranye).join('; ');
+      const namaBenar = g && g.nama ? g.nama : r.nama; // nama resmi dari SIMGAJI (nama di file SKPD bisa salah ketik)
+      ws.getRow(n).values = [i + 1, nip, namaBenar, r.skpd, r.bruto || 0, r.pph || 0, { formula: `E${n}-F${n}`, result: dasar }, bpjs, harus, ket || 'OK'];
+      if (merah.length || (oranye.length && !/batas Rp12 jt bersama/.test(ket) || (oranye.length > 1))) {
+        const f = merah.length ? MERAH : ORANYE; if (merah.length || oranye.some(x => !/Kena batas/.test(x))) for (let c = 1; c <= 10; c++) ws.getRow(n).getCell(c).fill = f;
+      }
+      if (merah.length) rep.merah++; else if (oranye.some(x => !/Kena batas/.test(x))) rep.oranye++;
+      if (merah.length || oranye.some(x => !/Kena batas/.test(x))) rep.masalah.push({ asn: k, nip, nama: g && g.nama ? g.nama : r.nama, skpd: r.skpd, dasar, bpjs, harus, ket, merah: merah.length > 0 });
+      rep[k].n++; rep[k].dasar += dasar; rep[k].bpjs += bpjs;
+      const sk = r.skpd || '(tanpa SKPD)'; if (!daftar.includes(sk)) daftar.push(sk);
+      const q = (per[sk] = per[sk] || { PNS: nol(), P3K: nol() })[k]; q.n++; q.dasar += dasar; q.bpjs += bpjs;
+    });
+    const last = Math.max(rows.length + 1, 2), t = last + 1; akhirData[k] = last;
+    styleBody(ws, 2, last, 1, 10, [5, 6, 7, 8, 9], [2]);
+    ws.getRow(t).values = ['TOTAL', null, null, null, { formula: `SUM(E2:E${last})` }, { formula: `SUM(F2:F${last})` }, { formula: `SUM(G2:G${last})`, result: rep[k].dasar }, { formula: `SUM(H2:H${last})`, result: rep[k].bpjs }, { formula: `SUM(I2:I${last})` }, null];
+    ws.mergeCells(`A${t}:D${t}`); styleTotalRow(ws, t, 1, 10);
+    ws.autoFilter = { from: 'A1', to: `J${last}` };
+    [6, 21, 34, 28, 15, 14, 20, 13, 14, 60].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  }
+  R.mergeCells('A1:K1'); R.getCell('A1').value = `LAPORAN BPJS ATAS TPP ${BLN.toUpperCase()} ${year}`; R.getCell('A1').font = { bold: true, size: 14 }; R.getCell('A1').alignment = { horizontal: 'center' };
+  R.mergeCells('A2:K2');
+  R.getCell('A2').value = 'Bruto untuk BPJS = BRUTO - PPH 21 (TPP dibayar sebelum pajak). Nama dari data gaji SIMGAJI. ' + (gaji ? `Dicek per pegawai terhadap data gaji ${BLG} ${year}: ` : 'Data gaji tidak tersedia: ') + (rep.merah ? `${rep.merah} pegawai MERAH harus dibetulkan (lihat sheet PERLU DICEK).` : 'tidak ada yang merah.') + (rep.oranye ? ` ${rep.oranye} oranye (info).` : '');
+  R.getCell('A2').font = { italic: true, size: 9, bold: rep.merah > 0, color: { argb: rep.merah ? 'FF9C0006' : 'FF666666' } }; R.getCell('A2').alignment = { horizontal: 'center', wrapText: true }; R.getRow(2).height = 28;
+  R.mergeCells('A3:A4'); R.mergeCells('B3:B4'); R.mergeCells('C3:E3'); R.mergeCells('F3:H3'); R.mergeCells('I3:K3');
+  R.getCell('A3').value = 'NO'; R.getCell('B3').value = 'SKPD'; R.getCell('C3').value = 'PNS'; R.getCell('F3').value = 'P3K'; R.getCell('I3').value = 'TOTAL';
+  [3, 6, 9].forEach(i => { R.getRow(4).getCell(i).value = 'JUMLAH PEGAWAI'; R.getRow(4).getCell(i + 1).value = 'BRUTO UNTUK BPJS'; R.getRow(4).getCell(i + 2).value = 'BPJS (Rp)'; });
+  styleHeader(R, 3, 1, 11); styleHeader(R, 4, 1, 11);
+  const rng = (k, col) => `'DATA ${k}'!$${col}$2:$${col}$${akhirData[k]}`;
+  daftar.forEach((sk, i) => {
+    const n = 5 + i, q = per[sk] || { PNS: nol(), P3K: nol() }, row = R.getRow(n);
+    row.getCell(1).value = i + 1; row.getCell(2).value = sk;
+    ['PNS', 'P3K'].forEach((k, j) => {
+      const c = 3 + j * 3;
+      row.getCell(c).value = { formula: `COUNTIF(${rng(k, 'D')},B${n})`, result: q[k].n };
+      row.getCell(c + 1).value = { formula: `SUMIF(${rng(k, 'D')},B${n},${rng(k, 'G')})`, result: q[k].dasar };
+      row.getCell(c + 2).value = { formula: `SUMIF(${rng(k, 'D')},B${n},${rng(k, 'H')})`, result: q[k].bpjs };
+    });
+    row.getCell(9).value = { formula: `C${n}+F${n}`, result: q.PNS.n + q.P3K.n };
+    row.getCell(10).value = { formula: `D${n}+G${n}`, result: q.PNS.dasar + q.P3K.dasar };
+    row.getCell(11).value = { formula: `E${n}+H${n}`, result: q.PNS.bpjs + q.P3K.bpjs };
+  });
+  const a = 5, z = 4 + daftar.length, t = z + 1;
+  styleBody(R, a, z, 1, 11, [3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  R.mergeCells(`A${t}:B${t}`); R.getCell(`A${t}`).value = 'TOTAL';
+  'CDEFGHIJK'.split('').forEach(c => { R.getCell(`${c}${t}`).value = { formula: `SUM(${c}${a}:${c}${z})` }; });
+  styleTotalRow(R, t, 1, 11);
+  [6, 36, 11, 18, 14, 11, 18, 14, 11, 18, 14].forEach((w, i) => { R.getColumn(i + 1).width = w; });
+  for (let n = a; n <= t; n++) R.getRow(n).getCell(1).alignment = { horizontal: 'center' };
+  // PERLU DICEK: merah dulu, lalu oranye
+  const C = wb.addWorksheet('PERLU DICEK', { views: [{ state: 'frozen', ySplit: 1 }] });
+  C.properties.tabColor = { argb: rep.merah ? 'FFC00000' : 'FFFFC000' };
+  C.getRow(1).values = ['NO', 'TANDA', 'ASN', 'SKPD', 'NIK/NIP', 'NAMA', 'BRUTO UNTUK BPJS', 'BPJS', 'BPJS SEHARUSNYA', 'MASALAH'];
+  styleHeader(C, 1, 1, 10);
+  const urut = rep.masalah.slice().sort((x, y) => (y.merah - x.merah) || String(x.skpd).localeCompare(String(y.skpd)));
+  urut.forEach((m, i) => { const n = i + 2; C.getRow(n).values = [i + 1, m.merah ? 'MERAH' : 'ORANYE', m.asn, m.skpd, m.nip, m.nama, m.dasar, m.bpjs, m.harus, m.ket];
+    for (let c = 1; c <= 10; c++) C.getRow(n).getCell(c).fill = m.merah ? MERAH : ORANYE; });
+  if (!urut.length) C.getRow(2).values = [null, 'OK', null, null, null, 'Tidak ada pegawai yang perlu dicek.'];
+  styleBody(C, 2, Math.max(urut.length + 1, 2), 1, 10, [7, 8, 9], [5]);
+  [5, 9, 6, 26, 21, 32, 16, 12, 14, 70].forEach((w, i) => { C.getColumn(i + 1).width = w; });
+  rep.total = { n: rep.PNS.n + rep.P3K.n, dasar: rep.PNS.dasar + rep.P3K.dasar, bpjs: rep.PNS.bpjs + rep.P3K.bpjs };
+  return { buffer: await wb.xlsx.writeBuffer(), report: rep };
+}
+const API = { buildBpjs, namaMirip, ORDER, KEYS, MONTHS, labelFor, sipdLabel, buildGabungan, readGabunganWb, loadWb, buildDataTpp, readDataTppMasters, readSp2d, aggregateSp2d, parseSp2dText, buildPencocokan, readPencocokanRows, buildUpload, fmt, nn, sim };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.TPP = API;
 })(typeof window !== 'undefined' ? window : globalThis);
