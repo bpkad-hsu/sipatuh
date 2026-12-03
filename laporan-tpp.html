@@ -96,7 +96,7 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 <script>try{if(window.self!==window.top)document.documentElement.classList.add("emb")}catch(e){document.documentElement.classList.add("emb")}</script>
 <header><div class="in">
   <div><h1>Laporan TPP</h1><p>SIPATUH · data TPP diambil dari unggahan SKPD; file diolah di browser ini dan tidak dikirim ke mana pun</p></div>
-  <div class="period"><label for="bln">Bulan TPP</label><select id="bln"></select><input id="thn" type="number" min="2024" max="2100" style="width:90px"></div>
+  <div class="period"><label for="bln">Bulan TPP</label><select id="bln"></select><input id="thn" type="number" min="2024" max="2100" style="width:90px"><span id="muatInfo" style="font-size:13px;margin-left:10px"></span></div>
 </div></header>
 <main>
   <div class="steps" id="tabs"></div>
@@ -165,7 +165,7 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="tpp-core.js?v=1.8h"></script>
+<script src="tpp-core.js?v=1.8i"></script>
 <script>
 (function(){
 'use strict';
@@ -313,15 +313,24 @@ async function simpanHasil(kunci, name, buffer, q) {
 }
 let muatKe = 0;
 async function muatBulanLalu() {
-  const p = per(), q = blnLalu(p), j = $('#jns').value, ke = ++muatKe, nb = T.MONTHS[q.m - 1];
+  const p = per(), q = blnLalu(p), j = $('#jns').value, ke = ++muatKe, nb = T.MONTHS[q.m - 1].toLowerCase(), info = $('#muatInfo');
+  const tulis = (t, warna) => { if (ke === muatKe && info) { info.textContent = t; info.style.color = warna || 'var(--mute)'; } };
   for (const k of Object.keys(KUNCI_PREV)) { if (carried[k] && carried[k].otomatis) { delete carried[k]; showFiles(k); } }
+  tulis('⏳ Mencari hasil ' + nb + ' ' + q.y + ' di SIPATUH…');
   let daftar = [];
-  try { daftar = (await api('listLaporan', { tahun: q.y, bulan: q.m, jenis: j })).files || []; } catch (e) { return; }
-  for (const [key, kunci] of Object.entries(KUNCI_PREV)) {
-    const f = daftar.find(x => x.kunci === kunci); if (!f || (files[key] || []).length) continue;
+  try { daftar = (await api('listLaporan', { tahun: q.y, bulan: q.m, jenis: j })).files || []; }
+  catch (e) { tulis('File bulan lalu tidak bisa diambil: ' + (/AKSI_TIDAK_DIKENAL/.test(e.message) ? 'Code.gs belum versi 1.8.' : e.message), 'var(--warn)'); return; }
+  if (ke !== muatKe) return;
+  const ada = Object.entries(KUNCI_PREV).filter(([key, kunci]) => daftar.some(x => x.kunci === kunci) && !(files[key] || []).length);
+  if (!ada.length) { tulis('Hasil ' + nb + ' ' + q.y + ' belum tersimpan di SIPATUH, jadi file bulan lalu dipilih sendiri.'); return; }
+  let n = 0, gagal = 0;
+  for (const [key, kunci] of ada) {
+    tulis('⏳ Memuat file bulan lalu dari SIPATUH… (' + n + '/' + ada.length + ')');
     try { const g = await api('getLaporan', { tahun: q.y, bulan: q.m, jenis: j, kunci }); if (ke !== muatKe) return;
-      carry(key, g.nama, unb64(g.data), 'otomatis dari SIPATUH (hasil ' + nb.toLowerCase() + ')'); carried[key].otomatis = true; } catch (e) { console.warn(e); }
+      carry(key, g.nama, unb64(g.data), 'otomatis dari SIPATUH (hasil ' + nb + ')'); carried[key].otomatis = true; n++; }
+    catch (e) { console.warn(e); gagal++; }
   }
+  tulis(gagal ? '⚠ ' + n + ' file bulan lalu terisi, ' + gagal + ' gagal dimuat (pilih sendiri yang kosong).' : '✓ ' + n + ' file bulan lalu terisi otomatis dari hasil ' + nb + '.', gagal ? 'var(--warn)' : 'var(--ok)');
 }
 
 // ---------- TAHAP 1 ----------
