@@ -15,7 +15,7 @@ header .in{max-width:1100px;margin:0 auto;background:#fff;border:1px solid var(-
 header h1{margin:0;font-size:17px;font-weight:800;color:var(--ink)}
 header p{margin:2px 0 0;color:var(--mute);font-size:12px}
 .period{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.gabbox{position:relative;font-size:13px}.gabbox summary{cursor:pointer;padding:4px 10px;border:1px solid #c9d8cf;border-radius:8px;background:#fff;list-style:none}.gabbox[open] #gabList{position:absolute;right:0;top:110%;z-index:20;background:#fff;border:1px solid #c9d8cf;border-radius:10px;padding:10px;width:300px;box-shadow:0 6px 18px rgba(0,0,0,.12)}#gabList label{display:inline-block;width:46%;margin:3px 0}.gabbox.on summary{background:#fff6d6;border-color:#d4a72c;font-weight:700}
+.gabbox{position:relative;font-size:13px;border:0!important;padding:0!important;margin:0!important}.gabbox[open] summary{border-bottom:1px solid #c9d8cf;margin-bottom:0}.gabbox summary{cursor:pointer;padding:7px 12px;border:1px solid #c9d8cf;border-radius:8px;background:#fff;list-style:none;font-weight:700;color:#1f6e43}.gabbox summary::-webkit-details-marker{display:none}.gabbox[open] #gabList{position:absolute;right:0;top:110%;z-index:20;background:#fff;border:1px solid #c9d8cf;border-radius:10px;padding:10px;width:300px;box-shadow:0 6px 18px rgba(0,0,0,.12)}#gabList label{display:inline-block;width:46%;margin:3px 0}.gabbox.on summary{background:#fff6d6;border-color:#d4a72c;font-weight:700}
 .period label{font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.4px}
 select,input[type=number],input[type=text]{font:inherit;padding:8px 10px;border:1px solid #cfdcd6;border-radius:8px;background:#fff;color:var(--ink)}
 main{max-width:1100px;margin:0 auto;padding:16px}
@@ -100,6 +100,8 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
   <div class="period"><label for="bln">Bulan TPP</label><select id="bln"></select><input id="thn" type="number" min="2024" max="2100" style="width:90px"><details class="gabbox" id="gabBox"><summary id="gabSum">+ Gabung bulan lain</summary><div id="gabList"></div></details><span id="muatInfo" style="font-size:13px;margin-left:10px"></span></div>
 </div></header>
 <main>
+  <details class="card" id="arsipBox"><summary style="cursor:pointer;font-weight:700;color:var(--pri)">Arsip laporan — unduh file yang sudah pernah dibuat, tanpa mengulang tahap 1–4</summary>
+    <p class="hint" style="margin-top:12px">Periode: <b id="arsipJudul"></b>. Ganti lewat pilihan Bulan TPP / Gabung bulan lain di atas.</p><div id="arsipIsi"></div></details>
   <div class="steps" id="tabs"></div>
 
   <!-- TAHAP 1 -->
@@ -166,7 +168,7 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="tpp-core.js?v=2.3"></script>
+<script src="tpp-core.js?v=2.5"></script>
 <script>
 (function(){
 'use strict';
@@ -290,7 +292,7 @@ function gantiPeriode() { // file bulan lain tidak dibawa ke periode baru
   for (const k of Object.keys(files)) files[k] = []; for (const k of Object.keys(carried)) delete carried[k];
   document.querySelectorAll('.drop').forEach(d => { delete d.dataset.manual; const i = d.querySelector('input'); if (i) i.value = ''; showFiles(d.dataset.in); });
   for (const n of [1, 2, 3, 4]) { const o = document.getElementById('out' + n); if (o) o.innerHTML = ''; delete done[n]; }
-  if (typeof gabOverrides !== 'undefined') gabOverrides = {}; drawMap(); drawTabs(curStep); muatBulanLalu();
+  if (typeof gabOverrides !== 'undefined') gabOverrides = {}; drawMap(); drawTabs(curStep); muatBulanLalu(); arsipKotor();
 }
 ['#bln', '#thn', '#jns'].forEach(id => { const el = $(id); if (el) el.addEventListener('change', gantiPeriode); });
 setTimeout(() => muatBulanLalu(), 0);
@@ -319,7 +321,8 @@ function showFiles(key) {
 }
 document.querySelectorAll('.drop').forEach(d => {
   const key = d.dataset.in, inp = d.querySelector('input');
-  const set = list => { files[key] = Array.from(list).filter(f => /\.(xlsx|pdf)$/i.test(f.name)); showFiles(key); if (key === 'skpd') { gabOverrides = {}; drawMap(); }
+  const set = list => { const semua = Array.from(list); files[key] = semua.filter(f => /\.(xlsx|pdf)$/i.test(f.name)); showFiles(key);
+    if (semua.some(f => /\.(zip|rar)$/i.test(f.name))) { const box = d.querySelector('.f'); box.className = 'f'; box.innerHTML = '<span style="color:var(--bad)">File .zip tidak bisa dipilih di sini. Unggah zip TPP SKPD lewat menu <b>Hitung TPP → Unggah TPP banyak SKPD sekaligus</b>, lalu kembali ke sini dan klik Buat gabungan.</span>'; } if (key === 'skpd') { gabOverrides = {}; drawMap(); }
     const f0 = files[key][0]; if (f0 && KUNCI_PREV[key] && !(carried[key] && carried[key].otomatis)) readBuf(f0).then(b => simpanHasil(KUNCI_PREV[key], f0.name, b, prevPer(per()))).catch(() => {}); };
   inp.addEventListener('change', () => set(inp.files));
   d.addEventListener('dragover', e => { e.preventDefault(); d.classList.add('over'); });
@@ -341,14 +344,33 @@ const b64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; 
 const unb64 = t => { const s = atob(t), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
 const blnLalu = p => p.m > 1 ? { y: p.y, m: p.m - 1 } : { y: p.y - 1, m: 12 };
 const simpanStatus = {};
-async function simpanHasil(kunci, name, buffer, q) {
-  const p = q || per(), j = q ? $('#jns').value : jnsSimpan(p), el = document.getElementById('simpanInfo');
-  try { await api('simpanLaporan', { tahun: p.y, bulan: p.m, jenis: j, kunci, nama: name, data: b64(buffer) }); simpanStatus[kunci] = 'ok'; }
+async function simpanHasil(kunci, name, buffer, q, akhiran) {
+  const p = q || per(), j = (q ? $('#jns').value : jnsSimpan(p)) + (akhiran || ''), el = document.getElementById('simpanInfo');
+  try { await api('simpanLaporan', { tahun: p.y, bulan: p.m, jenis: j, kunci, nama: name, data: b64(buffer) }); simpanStatus[kunci] = 'ok'; if (typeof arsipKotor === 'function') arsipKotor(); }
   catch (e) { simpanStatus[kunci] = 'gagal'; console.warn(e);
     const t = /AKSI_TIDAK_DIKENAL/.test(e.message) ? 'Code.gs belum versi 1.8, jadi hasil belum bisa disimpan di SIPATUH.' : 'Hasil belum tersimpan di SIPATUH: ' + e.message;
     document.querySelectorAll('.simpan-info').forEach(x => { x.textContent = t; x.style.color = 'var(--warn)'; }); return; }
   document.querySelectorAll('.simpan-info').forEach(x => { x.textContent = '✓ Hasil tersimpan di SIPATUH, bulan depan dipakai otomatis sebagai "bulan lalu".'; x.style.color = 'var(--ok)'; });
 }
+// ---------- Arsip laporan: file yang sudah pernah dibuat, diunduh lagi tanpa mengulang tahap 1-4 ----------
+// File BPJS disimpan dengan jenis tambahan (…BPJS / …BPJSCEK, kunci DATA) supaya Code.gs tidak perlu diganti.
+const ARSIP = [['GAB', '', 'Gabungan TPP', 'tahap 1'], ['DATA', '', 'Data TPP', 'tahap 2'], ['DATA', 'BPJS', 'Laporan BPJS — untuk dikirim ke BPJS', 'tahap 2'], ['DATA', 'BPJSCEK', 'Laporan BPJS (CEK) — untuk pengecekan', 'tahap 2'],
+  ['PNSGAJI', '', 'Pencocokan gaji PNS', 'tahap 3'], ['P3KGAJI', '', 'Pencocokan gaji P3K', 'tahap 3'], ['FMTPNS', '', 'Format ke pusat PNS (formattpns)', 'tahap 4'], ['FMTP3K', '', 'Format ke pusat P3K (formattp3k)', 'tahap 4']];
+let arsipKe = 0;
+function arsipKotor() { const b = $('#arsipBox'); if (b && b.open) muatArsip(); }
+async function muatArsip() {
+  const p = per(), j = jnsSimpan(p), ke = ++arsipKe, el = $('#arsipIsi'); $('#arsipJudul').textContent = p.M + ' ' + p.y;
+  el.innerHTML = '<p class="hint">⏳ Mencari file tersimpan…</p>';
+  try {
+    const hasil = await Promise.all(['', 'BPJS', 'BPJSCEK'].map(a => api('listLaporan', { tahun: p.y, bulan: p.m, jenis: j + a }).then(x => [a, x.files || []])));
+    if (ke !== arsipKe) return; const peta = Object.fromEntries(hasil), baris = ARSIP.map(([k, a, label, tahap]) => ({ k, a, label, tahap, f: (peta[a] || []).find(x => x.kunci === k) }));
+    if (!baris.some(x => x.f)) { el.innerHTML = msg('warn', `Belum ada file laporan ${p.M} ${p.y} yang tersimpan. File tersimpan otomatis setiap kali tahap 1–4 dijalankan.`); return; }
+    el.innerHTML = '<div class="tblwrap"><table><thead><tr><th>Laporan</th><th>Nama file</th><th>Disimpan</th><th></th></tr></thead><tbody>' + baris.map((x, i) => `<tr><td><b>${x.label}</b></td><td>${x.f ? esc(x.f.nama) : '<span style="color:var(--mute)">belum ada, jalankan ' + x.tahap + '</span>'}</td><td>${x.f ? esc(x.f.waktu) : '–'}</td><td>${x.f ? `<button class="btn sec" data-arsip="${i}">Unduh</button>` : ''}</td></tr>`).join('') + '</tbody></table></div>';
+    el.querySelectorAll('[data-arsip]').forEach(b => b.onclick = async () => { const x = baris[Number(b.dataset.arsip)]; b.disabled = true; b.textContent = 'Mengambil…';
+      try { const g = await api('getLaporan', { tahun: p.y, bulan: p.m, jenis: j + x.a, kunci: x.k }); download(unb64(g.data), g.nama); b.textContent = 'Unduh'; } catch (e) { alert(e.message); b.textContent = 'Unduh'; } b.disabled = false; });
+  } catch (e) { if (ke === arsipKe) el.innerHTML = msg('bad', 'Arsip tidak bisa dibuka: ' + esc(e.message)); }
+}
+$('#arsipBox').addEventListener('toggle', () => { if ($('#arsipBox').open) muatArsip(); });
 let muatKe = 0;
 async function muatBulanLalu() {
   const p = per(), q = prevPer(p), j = $('#jns').value, ke = ++muatKe, nb = T.MONTHS[q.m - 1].toLowerCase(), info = $('#muatInfo');
@@ -467,8 +489,9 @@ async function run2() {
   }
   if (r.unmatchedSp2d.length) h += msg('warn', `<b>${r.unmatchedSp2d.length} SP2D TPP tidak dikenali SKPD-nya</b>, tidak ikut dihitung:<ul style="margin:4px 0 0;padding-left:18px">` + r.unmatchedSp2d.map(x => `<li>${esc(x.nomor)}: ${esc(x.ket)} (Rp${fmt(x.bruto)})</li>`).join('') + '</ul>');
   const gj = await ambilGajiCek(p.y, p.m);
-  const bp = await T.buildBpjs(gab, p.m, p.y, r.xxx.map(x => x.skpd), gj.map, gj.bulan, p.ms.length), nameB = `LAPORAN BPJS TPP ${p.M} ${p.y}.xlsx`;
-  h += `<div class="row" style="margin:12px 0">${dlBtn('dl2', 'Unduh ' + name)}${dlBtn('dl2b', 'Unduh ' + nameB)}<button class="btn sec" id="next2">Lanjut ke tahap 3 →</button></div>`;
+  const bp = await T.buildBpjs(gab, p.m, p.y, r.xxx.map(x => x.skpd), gj.map, gj.bulan, p.ms.length), nameB = `LAPORAN BPJS TPP ${p.M} ${p.y} (CEK).xlsx`;
+  const bpK = await T.buildBpjs(gab, p.m, p.y, r.xxx.map(x => x.skpd), gj.map, gj.bulan, p.ms.length, true), nameK = `LAPORAN BPJS TPP ${p.M} ${p.y}.xlsx`;
+  h += `<div class="row" style="margin:12px 0">${dlBtn('dl2', 'Unduh ' + name)}${dlBtn('dl2b', 'Unduh ' + nameB + ' — untuk pengecekan')}${dlBtn('dl2k', 'Unduh ' + nameK + ' — untuk dikirim ke BPJS')}<button class="btn sec" id="next2">Lanjut ke tahap 3 →</button></div>`;
   const br = bp.report, merahB = br.masalah.filter(x => x.merah);
   h += `<h3>Laporan BPJS</h3>` + tiles([['Pegawai', fmt(br.total.n)], ['Bruto untuk BPJS', fmt(br.total.dasar)], ['BPJS', fmt(br.total.bpjs)], ['MERAH (harus dibetulkan)', fmt(br.merah)], ['Oranye (info)', fmt(br.oranye)]]);
   h += !gj.map ? msg('warn', 'Data gaji SIPATUH tidak terbaca, jadi NIP belum bisa dicek ke data gaji. Unggah gaji induk dulu.')
@@ -484,8 +507,9 @@ async function run2() {
   $('#out2').innerHTML = h;
   $('#dl2').onclick = () => download(res.buffer, name);
   $('#dl2b').onclick = () => { if (br.merah && !confirm(br.merah + ' pegawai MERAH di file BPJS (NIP/nama/BPJS salah). Data BPJS yang salah bisa membuat BPJS pegawai nonaktif.\n\nTetap unduh?')) return; download(bp.buffer, nameB); };
+  $('#dl2k').onclick = () => { if (br.merah && !confirm(br.merah + ' pegawai MERAH belum dibetulkan (lihat file CEK). Data BPJS yang salah bisa membuat BPJS pegawai nonaktif.\n\nTetap unduh file untuk BPJS?')) return; download(bpK.buffer, nameK); };
   $('#next2').onclick = () => go(3);
-  carry('data', name, res.buffer); simpanHasil('DATA', name, res.buffer);
+  carry('data', name, res.buffer); simpanHasil('DATA', name, res.buffer); simpanHasil('DATA', nameB, bp.buffer, null, 'BPJSCEK'); simpanHasil('DATA', nameK, bpK.buffer, null, 'BPJS');
   finish(2);
 }
 $('#run2').onclick = () => busy(2, run2);

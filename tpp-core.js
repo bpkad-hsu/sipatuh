@@ -664,7 +664,9 @@ function namaMirip(a, b) { // true bila nama sama/beda ejaan saja (gelar diabaik
   const ma = bi(A), mb = bi(B); let sama = 0; for (const [k, v] of ma) sama += Math.min(v, mb.get(k) || 0);
   return (2 * sama) / (A.length - 1 + B.length - 1) >= 0.5;
 }
-async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan) {
+async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan, kirim) {
+  // kirim = true: versi untuk dikirim ke BPJS (permintaan Vard 27 Des 2026): tanpa catatan, kolom CEK, warna, dan sheet PERLU DICEK
+  const NK = kirim ? 9 : 10;
   const NB = Math.max(1, Number(nBulan) || 1); // laporan gabungan beberapa bulan: batas 12 jt & selisih pembulatan dikali jumlah bulan
   const wb = new ExcelJS.Workbook(); wb.creator = 'SIPATUH BPKAD HSU';
   const BLN = MONTHS[month - 1] || '', BLG = bulanGaji ? (MONTHS[bulanGaji - 1] || '') : '';
@@ -687,8 +689,8 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan) {
     const rows = (gab[k] || []).filter(ada);
     const ws = wb.addWorksheet('DATA ' + k, { views: [{ state: 'frozen', ySplit: 1 }] });
     ws.properties.tabColor = { argb: k === 'PNS' ? 'FF4472C4' : 'FF70AD47' };
-    ws.getRow(1).values = ['NO', 'NIK/NIP', 'NAMA', 'SKPD', 'BRUTO (Rp)', 'PPH 21 (Rp)', 'BRUTO UNTUK BPJS (BRUTO - PPH21)', 'BPJS (Rp)', 'BPJS SEHARUSNYA (1%)', 'CEK'];
-    styleHeader(ws, 1, 1, 10); ws.getRow(1).getCell(7).fill = hijau;
+    ws.getRow(1).values = ['NO', 'NIK/NIP', 'NAMA', 'SKPD', 'BRUTO (Rp)', 'PPH 21 (Rp)', 'BRUTO UNTUK BPJS (BRUTO - PPH21)', 'BPJS (Rp)', 'BPJS SEHARUSNYA (1%)', 'CEK'].slice(0, NK);
+    styleHeader(ws, 1, 1, NK); ws.getRow(1).getCell(7).fill = hijau;
     rows.forEach((r, i) => {
       const n = i + 2, dasar = (r.bruto || 0) - (r.pph || 0), bpjs = r.bpjs || 0, nip = String(r.nip || '');
       const g = gaji ? gaji[nip] : null, batas = (g ? Math.max(0, 12000000 - (g.dasar || 0)) : 12000000) * NB;
@@ -712,8 +714,8 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan) {
       if (g && dasar > batas) oranye.push('Kena batas Rp12 jt bersama gaji (dasar gaji ' + fmt(g.dasar) + ')');
       const ket = merah.concat(oranye).join('; ');
       const namaBenar = g && g.nama ? g.nama : r.nama; // nama resmi dari SIMGAJI (nama di file SKPD bisa salah ketik)
-      ws.getRow(n).values = [i + 1, nip, namaBenar, r.skpd, r.bruto || 0, r.pph || 0, { formula: `E${n}-F${n}`, result: dasar }, bpjs, harus, ket || 'OK'];
-      if (merah.length || (oranye.length && !/batas Rp12 jt bersama/.test(ket) || (oranye.length > 1))) {
+      ws.getRow(n).values = [i + 1, nip, namaBenar, r.skpd, r.bruto || 0, r.pph || 0, { formula: `E${n}-F${n}`, result: dasar }, bpjs, harus, ket || 'OK'].slice(0, NK);
+      if (!kirim && (merah.length || (oranye.length && !/batas Rp12 jt bersama/.test(ket) || (oranye.length > 1)))) {
         const f = merah.length ? MERAH : ORANYE; if (merah.length || oranye.some(x => !/Kena batas/.test(x))) for (let c = 1; c <= 10; c++) ws.getRow(n).getCell(c).fill = f;
       }
       if (merah.length) rep.merah++; else if (oranye.some(x => !/Kena batas/.test(x))) rep.oranye++;
@@ -723,15 +725,15 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan) {
       const q = (per[sk] = per[sk] || { PNS: nol(), P3K: nol() })[k]; q.n++; q.dasar += dasar; q.bpjs += bpjs;
     });
     const last = Math.max(rows.length + 1, 2), t = last + 1; akhirData[k] = last;
-    styleBody(ws, 2, last, 1, 10, [5, 6, 7, 8, 9], [2]);
-    ws.getRow(t).values = ['TOTAL', null, null, null, { formula: `SUM(E2:E${last})` }, { formula: `SUM(F2:F${last})` }, { formula: `SUM(G2:G${last})`, result: rep[k].dasar }, { formula: `SUM(H2:H${last})`, result: rep[k].bpjs }, { formula: `SUM(I2:I${last})` }, null];
-    ws.mergeCells(`A${t}:D${t}`); styleTotalRow(ws, t, 1, 10);
-    ws.autoFilter = { from: 'A1', to: `J${last}` };
-    [6, 21, 34, 28, 15, 14, 20, 13, 14, 60].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+    styleBody(ws, 2, last, 1, NK, [5, 6, 7, 8, 9], [2]);
+    ws.getRow(t).values = ['TOTAL', null, null, null, { formula: `SUM(E2:E${last})` }, { formula: `SUM(F2:F${last})` }, { formula: `SUM(G2:G${last})`, result: rep[k].dasar }, { formula: `SUM(H2:H${last})`, result: rep[k].bpjs }, { formula: `SUM(I2:I${last})` }, null].slice(0, NK);
+    ws.mergeCells(`A${t}:D${t}`); styleTotalRow(ws, t, 1, NK);
+    ws.autoFilter = { from: 'A1', to: `${kirim ? 'I' : 'J'}${last}` };
+    [6, 21, 34, 28, 15, 14, 20, 13, 14, 60].slice(0, NK).forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   }
   R.mergeCells('A1:K1'); R.getCell('A1').value = `LAPORAN BPJS ATAS TPP ${BLN.toUpperCase()} ${year}`; R.getCell('A1').font = { bold: true, size: 14 }; R.getCell('A1').alignment = { horizontal: 'center' };
   R.mergeCells('A2:K2');
-  R.getCell('A2').value = 'Bruto untuk BPJS = BRUTO - PPH 21 (TPP dibayar sebelum pajak). Nama dari data gaji SIMGAJI. ' + (gaji ? `Dicek per pegawai terhadap data gaji ${BLG} ${year}: ` : 'Data gaji tidak tersedia: ') + (rep.merah ? `${rep.merah} pegawai MERAH harus dibetulkan (lihat sheet PERLU DICEK).` : 'tidak ada yang merah.') + (rep.oranye ? ` ${rep.oranye} oranye (info).` : '');
+  if (!kirim) R.getCell('A2').value = 'Bruto untuk BPJS = BRUTO - PPH 21 (TPP dibayar sebelum pajak). Nama dari data gaji SIMGAJI. ' + (gaji ? `Dicek per pegawai terhadap data gaji ${BLG} ${year}: ` : 'Data gaji tidak tersedia: ') + (rep.merah ? `${rep.merah} pegawai MERAH harus dibetulkan (lihat sheet PERLU DICEK).` : 'tidak ada yang merah.') + (rep.oranye ? ` ${rep.oranye} oranye (info).` : '');
   R.getCell('A2').font = { italic: true, size: 9, bold: rep.merah > 0, color: { argb: rep.merah ? 'FF9C0006' : 'FF666666' } }; R.getCell('A2').alignment = { horizontal: 'center', wrapText: true }; R.getRow(2).height = 28;
   R.mergeCells('A3:A4'); R.mergeCells('B3:B4'); R.mergeCells('C3:E3'); R.mergeCells('F3:H3'); R.mergeCells('I3:K3');
   R.getCell('A3').value = 'NO'; R.getCell('B3').value = 'SKPD'; R.getCell('C3').value = 'PNS'; R.getCell('F3').value = 'P3K'; R.getCell('I3').value = 'TOTAL';
@@ -758,7 +760,9 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan) {
   styleTotalRow(R, t, 1, 11);
   [6, 36, 11, 18, 14, 11, 18, 14, 11, 18, 14].forEach((w, i) => { R.getColumn(i + 1).width = w; });
   for (let n = a; n <= t; n++) R.getRow(n).getCell(1).alignment = { horizontal: 'center' };
-  // PERLU DICEK: merah dulu, lalu oranye
+  // PERLU DICEK: merah dulu, lalu oranye (tidak ada di versi kirim)
+  rep.total = { n: rep.PNS.n + rep.P3K.n, dasar: rep.PNS.dasar + rep.P3K.dasar, bpjs: rep.PNS.bpjs + rep.P3K.bpjs };
+  if (kirim) return { buffer: await wb.xlsx.writeBuffer(), report: rep };
   const C = wb.addWorksheet('PERLU DICEK', { views: [{ state: 'frozen', ySplit: 1 }] });
   C.properties.tabColor = { argb: rep.merah ? 'FFC00000' : 'FFFFC000' };
   C.getRow(1).values = ['NO', 'TANDA', 'ASN', 'SKPD', 'NIK/NIP', 'NAMA', 'BRUTO UNTUK BPJS', 'BPJS', 'BPJS SEHARUSNYA', 'MASALAH'];

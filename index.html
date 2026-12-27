@@ -63,6 +63,7 @@
   .grid12 td, .grid12 th { text-align:center; }
   .ok { color:var(--hijau); font-weight:700; }
   .tidak { color:#a9b8b2; }
+  .buruk { color:#b3261e; font-weight:700; } .waspada { color:#9a6700; font-weight:700; } a.b4Rinci { color:var(--utama); }
   .sembunyi { display:none !important; }
   .muat { position:fixed; inset:0; background:rgba(15,40,34,.55); display:flex; align-items:center; justify-content:center; z-index:9; }
   .muat div { background:#fff; color:var(--navy); padding:16px 24px; border-radius:6px; font-weight:600; border-top:4px solid var(--emas); box-shadow:0 8px 30px rgba(0,0,0,.25); }
@@ -203,6 +204,8 @@
   .kartu label { font-size:11.5px; text-transform:uppercase; letter-spacing:.6px; color:var(--tinta); font-weight:700; gap:7px; }
   .kartu input, .kartu select { width:100%; min-width:0; height:46px; padding:0 14px; border:1px solid #d6e0dc; border-radius:8px; font-size:14px; background:#fff; text-transform:none; letter-spacing:0; font-weight:500; }
   .kartu input:focus, .kartu select:focus { outline:3px solid rgba(29,77,65,.12); border-color:var(--utama); }
+  .kartu input[type=checkbox], .kartu input[type=radio], input[type=checkbox] { width:18px !important; height:18px !important; min-width:0 !important; padding:0 !important; margin:0; flex:0 0 auto; accent-color:var(--utama); cursor:pointer; vertical-align:middle; }
+  .kartu label.cek, .kartu label:has(> input[type=checkbox]) { flex-direction:row !important; align-items:center; gap:10px; text-transform:none; letter-spacing:0; font-size:13.5px; font-weight:600; color:var(--tinta); cursor:pointer; }
   .kartu input[type=file] { height:auto; padding:10px 12px; background:#f8faf9; border-style:dashed; }
   .kartu input[type=file]::file-selector-button { border:0; background:var(--utama); color:#fff; border-radius:6px; padding:7px 14px; margin-right:12px; font-weight:600; font-family:inherit; cursor:pointer; }
   .kartu .baris > button { height:46px; border-radius:8px; padding:0 18px; }
@@ -267,6 +270,15 @@
   .lg-langkah { list-style:none; counter-reset:l; margin:0; padding:0; display:flex; flex-direction:column; gap:12px; font-size:15px; }
   .lg-langkah li { counter-increment:l; display:flex; align-items:center; gap:12px; }
   .lg-langkah li::before { content:counter(l); width:26px; height:26px; border:1.5px solid #e3b52b; color:#e3b52b; border-radius:7px; display:flex; align-items:center; justify-content:center; font-size:12.5px; font-weight:800; flex:none; }
+  .lg-alur { font-size:12px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; color:#e3b52b; margin-bottom:14px; }
+  .lg-modul { list-style:none; counter-reset:l; margin:0; padding:0; display:grid; grid-template-columns:1fr 1fr; gap:12px; max-width:620px; }
+  .lg-modul li { counter-increment:l; position:relative; padding:14px 16px 14px 52px; border:1px solid rgba(227,181,43,.35); border-radius:12px; background:rgba(255,255,255,.06); backdrop-filter:blur(2px); }
+  .lg-modul li::before { content:counter(l); position:absolute; left:14px; top:14px; width:26px; height:26px; border-radius:8px; background:#e3b52b; color:#163d33; font-weight:900; font-size:13px; display:flex; align-items:center; justify-content:center; }
+  .lg-modul b { display:block; font-size:14.5px; font-weight:800; color:#fff; }
+  .lg-modul span { display:block; margin-top:3px; font-size:12.5px; line-height:1.45; color:#cfe3dc; }
+  .lg-lencana { display:inline-block; margin-bottom:14px; padding:5px 12px; border-radius:999px; background:#eef5f2; color:#1c4f43; font-size:11.5px; font-weight:800; letter-spacing:.3px; }
+  .lg-pin { position:relative; display:block; } .lg-pin input { width:100%; padding-right:88px; }
+  .lg-lihat { position:absolute; right:8px; top:50%; transform:translateY(-50%); height:34px; padding:0 12px; border-radius:7px; border:1px solid #d6e0dc; background:#fff; color:#1c4f43; font-size:12px; font-weight:800; text-transform:none; letter-spacing:0; cursor:pointer; }
   .lg-seni { position:absolute; left:0; right:0; bottom:0; width:100%; height:34%; color:#e3b52b; opacity:.55; }
   .lg-kanan { display:flex; align-items:center; justify-content:center; padding:40px 24px; }
   .lg-form { width:100%; max-width:390px; }
@@ -281,7 +293,7 @@
   .lg-kaki { margin-top:28px; font-size:11.5px; color:#94a3b8; }
   @media (max-width:860px) {
     .lg { grid-template-columns:1fr; } .lg-kiri { padding:36px 24px 120px; min-height:0; } .lg-isi { margin-top:0; }
-    .lg-nama { font-size:38px; } .lg-sub { font-size:16px; } .lg-langkah { display:none; } .lg-seni { height:110px; }
+    .lg-nama { font-size:38px; } .lg-sub { font-size:16px; } .lg-langkah, .lg-modul, .lg-alur { display:none; } .lg-seni { height:110px; }
   }
 </style>
 </head>
@@ -295,9 +307,9 @@
       <div class="lg-isi">
         <div class="lg-merk"><div class="lambang" id="lambangLogin"><span>HSU</span></div><div class="lg-nama">SI<span>PATUH</span></div></div>
         <div class="lg-sub">Sistem Informasi Pajak ASN Terintegrasi, Unggul, dan Handal</div>
-        <div class="lg-ins">BPKAD Kabupaten Hulu Sungai Utara · PPh 21 ASN</div>
+        <div class="lg-ins">BPKAD Kabupaten Hulu Sungai Utara · Gaji, TPP &amp; PPh 21 ASN</div>
         <div class="lg-garis"></div>
-        <ol class="lg-langkah"><li>Unggah gaji dan TPP setiap bulan</li><li>PPh 21 TER dihitung otomatis</li><li>Rekap dan rampung Desember per SKPD</li></ol>
+        <div class="lg-alur">Dari perencanaan anggaran sampai pelaporan ke pusat</div><ol class="lg-modul"><li><b>Anggaran Gaji</b><span>Estimasi kebutuhan gaji &amp; TPP tiap SKPD dibanding pagu RKA</span></li><li><b>Gaji &amp; TPP Bulanan</b><span>Data SIMGAJI dan TPP SKPD dicek NIP, nama, dan nilainya</span></li><li><b>PPh 21, BPJS &amp; Tanda Terima</b><span>Dihitung otomatis, termasuk rampung Desember</span></li><li><b>Laporan ke Pusat</b><span>Format upload TPP, laporan BPJS, dan cek SP2D</span></li></ol>
       </div>
       <svg class="lg-seni" viewBox="0 0 1000 300" preserveAspectRatio="xMidYMax meet" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3">
         <path d="M60 292h280M80 292v-16h240v16M100 276v-18h200v18M120 258v-50h160v50M150 208v-22h100v22M170 186v-20h60v20M185 166v-18h30v18M200 148v-22M188 126l12-20 12 20z"/>
@@ -308,15 +320,16 @@
       </svg>
     </div>
     <div class="lg-kanan"><div class="lg-form">
-      <h2>Masuk petugas</h2>
-      <p>Ketik username dan PIN akun SIPATUH Anda.</p>
+      <div class="lg-lencana">Khusus pengelola gaji &amp; TPP SKPD dan BPKAD</div>
+      <h2>Selamat datang</h2>
+      <p>Masuk dengan username dan PIN akun SIPATUH Anda.</p>
       <form id="fLogin">
         <label>Username <input id="lUser" autocomplete="username" placeholder="mis. disdik" required></label>
-        <label>PIN <input id="lPin" type="password" autocomplete="current-password" required></label>
+        <label>PIN <span class="lg-pin"><input id="lPin" type="password" autocomplete="current-password" required><button type="button" class="lg-lihat" aria-label="Tampilkan PIN" onclick="var i=document.getElementById('lPin');i.type=i.type==='password'?'text':'password';this.textContent=i.type==='password'?'Lihat':'Sembunyi'">Lihat</button></span></label>
         <button type="submit">Masuk</button>
       </form>
       <div id="lPesan"></div>
-      <div class="lg-catatan">Lupa PIN atau belum punya akun? Hubungi Admin SIPATUH di BPKAD Kabupaten Hulu Sungai Utara.</div>
+      <div class="lg-catatan"><b>Lupa PIN atau belum punya akun?</b> Hubungi Admin SIPATUH di BPKAD Kabupaten Hulu Sungai Utara.<br>Data pegawai bersifat rahasia. Jangan bagikan PIN kepada siapa pun.</div>
       <div class="lg-kaki">© <span class="thn"></span> SIPATUH · <span id="namaInstansi"></span></div>
     </div></div>
   </div>
@@ -328,9 +341,9 @@
       <div class="lg-isi">
         <div class="lg-merk"><div class="lambang"><span>HSU</span></div><div class="lg-nama">SI<span>PATUH</span></div></div>
         <div class="lg-sub">Sistem Informasi Pajak ASN Terintegrasi, Unggul, dan Handal</div>
-        <div class="lg-ins">BPKAD Kabupaten Hulu Sungai Utara · PPh 21 ASN</div>
+        <div class="lg-ins">BPKAD Kabupaten Hulu Sungai Utara · Gaji, TPP &amp; PPh 21 ASN</div>
         <div class="lg-garis"></div>
-        <ol class="lg-langkah"><li>Unggah gaji dan TPP setiap bulan</li><li>PPh 21 TER dihitung otomatis</li><li>Rekap dan rampung Desember per SKPD</li></ol>
+        <div class="lg-alur">Dari perencanaan anggaran sampai pelaporan ke pusat</div><ol class="lg-modul"><li><b>Anggaran Gaji</b><span>Estimasi kebutuhan gaji &amp; TPP tiap SKPD dibanding pagu RKA</span></li><li><b>Gaji &amp; TPP Bulanan</b><span>Data SIMGAJI dan TPP SKPD dicek NIP, nama, dan nilainya</span></li><li><b>PPh 21, BPJS &amp; Tanda Terima</b><span>Dihitung otomatis, termasuk rampung Desember</span></li><li><b>Laporan ke Pusat</b><span>Format upload TPP, laporan BPJS, dan cek SP2D</span></li></ol>
       </div>
       <svg class="lg-seni" viewBox="0 0 1000 300" preserveAspectRatio="xMidYMax meet" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3">
         <path d="M60 292h280M80 292v-16h240v16M100 276v-18h200v18M120 258v-50h160v50M150 208v-22h100v22M170 186v-20h60v20M185 166v-18h30v18M200 148v-22M188 126l12-20 12 20z"/>
@@ -376,6 +389,6 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="config.js"></script>
 <script src="hitung.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=2.5"></script>
 </body>
 </html>
