@@ -84,6 +84,7 @@ input[type=file]{font:inherit;font-size:13px;color:var(--mute)}
 input[type=file]::file-selector-button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:7px 14px;margin-right:10px;background:var(--pri2);color:#fff;cursor:pointer}
 input[type=file]::file-selector-button:hover{background:var(--pri)}
 html.bpjs #tabs,html.bpjs #muatInfo{display:none!important}
+html.gabcepat #tabs,html.gabcepat section[data-step]{display:none!important}
 html.emb body{background:transparent}
 html.emb body header{padding:0 0 0}
 html.emb body header .in,html.emb body main,html.emb body footer{max-width:none}
@@ -104,6 +105,14 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 <main>
   <details class="card" id="arsipBox"><summary style="cursor:pointer;font-weight:700;color:var(--pri)">Arsip laporan — unduh file yang sudah pernah dibuat, tanpa mengulang tahap 1–4</summary>
     <p class="hint" style="margin-top:12px">Periode: <b id="arsipJudul"></b>. Ganti lewat pilihan Bulan TPP / Gabung bulan lain di atas.</p><div id="arsipIsi"></div></details>
+  <!-- GABUNGAN SEKALI KLIK (permintaan Vard 27 Des 2026): menjumlah laporan bulanan yang sudah selesai -->
+  <section class="card hide" id="gabKlik">
+    <h2 id="gabJudul">Laporan gabungan</h2>
+    <p class="hint">Menjumlah laporan bulanan yang sudah selesai (tahap 4), per NIP. Tidak ada yang dihitung ulang dan tidak perlu memilih file. Laporan tiap bulan tidak berubah.</p>
+    <div id="gabSiap"></div>
+    <div class="row"><button class="btn" id="run6">Gabungkan sekarang</button><div class="busy" id="busy6"><div class="spin"></div><span>Sedang digabung…</span></div></div>
+    <div id="out6"></div>
+  </section>
   <div class="steps" id="tabs"></div>
 
   <!-- TAHAP 1 -->
@@ -228,7 +237,8 @@ async function ambilGajiCek(y, m) {
 const tabelMasalah = list => table([{ h: 'Tanda', raw: 1, f: x => x.merah ? tag('MERAH', 'bad') : tag('oranye', 'warn') }, { h: 'ASN', k: 'asn' }, { h: 'SKPD', k: 'skpd' }, { h: 'NIP', k: 'nip' }, { h: 'Nama', k: 'nama' }, { h: 'Masalah', k: 'ket' }], list);
 // TPP tersimpan di SIPATUH -> satu file Excel per SKPD (bentuk file SKPD), lalu diolah core.js seperti biasa
 async function ambilSipatuh(p, jenis) {
-  const grup = new Map(), asing = [], metode = {}, perBulan = []; let jumlah = 0;
+  const grup = new Map(), asing = [], metode = {}, perBulan = [], janggal = new Set(); let jumlah = 0; // janggal: PPh dicek per bulan, karena jumlah dua angka yang dibulatkan bisa beda Rp1-2 dari rumus
+  const wajar = (b, x) => x === 0 || Math.abs(b * 5 / 105 - x) < 1 || Math.abs(b * 15 / 115 - x) < 1;
   for (const bln of (p.ms || [p.m])) {
     const j = await api('getTpp', { tahun: p.y, bulan: bln, jenis });
     const K = j.kolom; const ix = n => K.indexOf(n);
@@ -243,6 +253,7 @@ async function ambilSipatuh(p, jenis) {
       const nilai = Math.round(Number(r[iNilai]) || 0), bpjs = Math.round(Number(r[iBpjs]) || 0), pph = Math.round(Number(r[iPph]) || 0), bruto = nilai + pph;
       const nip = String(r[iNip] || '').trim(), kind = String(r[iAsn]).toUpperCase() === 'P3K' ? 'P3K' : 'PNS';
       const kunci = /^\d{18}$/.test(nip) ? nip : '#' + bln + '_' + ri; // NIP sama dari bulan lain dijumlah (satu baris per NIP)
+      if (!wajar(bruto, pph)) janggal.add(label + '|' + kind + '|' + nip);
       const x = g[kind].get(kunci);
       if (x) { x[2] += bruto; x[3] += bpjs; x[4] += pph; x[5] += bruto - (bpjs + pph); }
       else g[kind].set(kunci, [nip, String(r[iNama] || ''), bruto, bpjs, pph, bruto - (bpjs + pph)]);
@@ -260,7 +271,7 @@ async function ambilSipatuh(p, jenis) {
     }
     files.push({ name: 'SIPATUH: ' + label, buffer: await wb.xlsx.writeBuffer(), label, sipatuh: true, n: g.PNS.length + g.P3K.length });
   }
-  return { files, jumlah, perBulan, asing: [...new Set(asing)], metode };
+  return { files, jumlah, perBulan, asing: [...new Set(asing)], metode, janggal };
 }
 
 // ---------- helper ----------
@@ -313,6 +324,7 @@ function drawGab() {
 document.addEventListener('change', e => { const c = e.target.closest('[data-gb]'); if (!c) return; const b = Number(c.dataset.gb); if (c.checked) gabSet.add(b); else gabSet.delete(b); drawGab(); gantiPeriode(); });
 $('#bln').addEventListener('change', drawGab); setTimeout(drawGab, 0);
 function gantiPeriode() { // file bulan lain tidak dibawa ke periode baru
+  gabLengkap = false;
   for (const k of Object.keys(files)) files[k] = []; for (const k of Object.keys(carried)) delete carried[k];
   document.querySelectorAll('.drop').forEach(d => { delete d.dataset.manual; const i = d.querySelector('input'); if (i) i.value = ''; showFiles(d.dataset.in); });
   for (const n of [1, 2, 3, 4, 5]) { const o = document.getElementById('out' + n); if (o) o.innerHTML = ''; delete done[n]; }
@@ -498,7 +510,10 @@ async function lanjutkan(ke) {
 }
 async function muatBulanLalu() {
   if (MODE_BPJS) { muatKe++; LAP5 = null; $('#bagiInfo').innerHTML = ''; gambarBagi(); gambarGajiAsli(); busy5('Membuka hasil tersimpan…', () => cekPusat(false)); return; } // menu BPJS: tampilkan hasil tersimpan, tidak mengolah
-  const p = per(), q = prevPer(p), j = $('#jns').value, ke = ++muatKe, nb = T.MONTHS[q.m - 1].toLowerCase(), info = $('#muatInfo');
+  const ke = ++muatKe; $('#out6').innerHTML = '';
+  if (per().gab && !gabLengkap) { $('#muatInfo').textContent = ''; if (await siapGab(ke)) return; if (ke !== muatKe) return; }
+  else { $('#gabKlik').classList.add('hide'); document.documentElement.classList.remove('gabcepat'); }
+  const p = per(), q = prevPer(p), j = $('#jns').value, nb = T.MONTHS[q.m - 1].toLowerCase(), info = $('#muatInfo');
   const tulis = (t, warna) => { if (ke === muatKe && info) { info.textContent = t; info.style.color = warna || 'var(--mute)'; } };
   for (const k of Object.keys(KUNCI_PREV)) { if (carried[k] && carried[k].otomatis) { delete carried[k]; showFiles(k); } }
   lanjutkan(ke); isiTarikan(ke);
@@ -551,6 +566,7 @@ async function run1() {
   const res = await T.buildGabungan(list, prevF ? await readBuf(prevF) : (prev ? prev.buffer : null), { overrides: gabOverrides });
   const r = res.report;
   const dariSipatuh = new Set(list.filter(f => f.sipatuh).map(f => f.label));
+  if (p.gab) r.pphWarn = r.pphWarn.filter(x => !dariSipatuh.has(x.skpd) || src.janggal.has(x.skpd + '|' + x.kind + '|' + x.nip));
   r.skpd.forEach(x => { if (dariSipatuh.has(x.skpd)) { x.cek = 'BENAR (SIPATUH)'; x.file = 'data SIPATUH'; } });
   const name = `gabungan_${p.M.toLowerCase()}${jenis === 'TPP' ? '' : '_' + jenis.toLowerCase()}.xlsx`;
   let h = '';
@@ -658,34 +674,18 @@ async function run3() {
   h += '<div class="row" style="margin:12px 0"><button class="btn sec" id="next3">Lanjut ke tahap 4 →</button></div>';
   h += '<div class="simpan-info"></div>';
   $('#out3').innerHTML = h;
+  $('#next3').onclick = () => go(4);
   for (const o of out) { $('#dl3' + o.k).onclick = () => download(o.res.buffer, o.name); carry(o.k === 'PNS' ? 'pnsCocok' : 'p3kCocok', o.name, o.res.buffer); simpanHasil(o.k === 'PNS' ? 'PNSGAJI' : 'P3KGAJI', o.name, o.res.buffer); }
   for (const o of out) if (o.asli) { const x = await T.infoTarikan(o.asli.buffer); // file asli disimpan untuk menu BPJS
     simpanAsli(o.k, o.asli.name, o.asli.buffer, p.y, (x && x.bulan) || p.m).catch(e => { $('#out3').insertAdjacentHTML('afterbegin', msg('warn', `File gaji ${o.k} belum tersimpan untuk menu BPJS: ${esc(e.message)}`)); }); }
-  $('#next3').onclick = () => go(4);
   finish(3);
 }
 $('#run3').onclick = () => busy(3, run3);
 
 // ---------- TAHAP 4 ----------
-async function run4() {
-  const p = per(); let h = ''; const out = [];
-  const gj = await ambilGajiCek(p.y, p.m), semuaNip = {};
-  const jobs = [['PNS', 'pnsCocok', 'fmtPns', 'formattpns'], ['P3K', 'p3kCocok', 'fmtP3k', 'formattp3k']].filter(([k, a, b]) => (files[a] || []).length || carried[a] || (files[b] || []).length);
-  if (!jobs.length) throw new Error('Pilih file GAJI bulan ini dan format upload bulan lalu.');
-  for (const [k, a, b, base] of jobs) {
-    const src = await getOne(a, `${k} GAJI bulan ini`), tpl = await getOne(b, `Format upload ${k} bulan lalu`);
-    const rows = await T.readPencocokanRows(src.buffer);
-    rows.forEach(x => { semuaNip[x.nip] = (semuaNip[x.nip] || []).concat(k); });
-    const res = await T.buildUpload(tpl.buffer, rows, p.y, p.m);
-    const r = res.report, name = `${base}_${p.M}_${p.y}.xlsx`;
-    out.push({ k, name, res, rows });
-    h += `<h3>${kindTag(k)} Format upload ${k}</h3>`;
-    h += tiles([['Jumlah baris', fmt(r.rows)], ['Total nilai', fmt(r.bruto)], ['Total pajak', fmt(r.pph)], ['Total dibayarkan', fmt(r.bayar)], ['Tanggal', `${p.y}-${String(p.m).padStart(2, '0')}-01`]]);
-    h += msg('info', `Format sama dengan file "${esc(tpl.name)}". POTONGAN diisi ${r.zeroText ? "teks '0'" : 'angka 0'} seperti format bulan lalu.`);
-    h += `<div class="row" style="margin:8px 0 16px">${dlBtn('dl4' + k, 'Unduh ' + name)}</div>`;
-  }
+function cekUpload(out, gj) {
   // Cek per pegawai: NIP 18 angka, tidak ganda (juga antar PNS/P3K), ada di data gaji, jenis ASN sesuai, angka masuk akal
-  const masalah = [];
+  const masalah = [], semuaNip = {}; for (const o of out) o.rows.forEach(x => { semuaNip[x.nip] = (semuaNip[x.nip] || []).concat(o.k); });
   for (const o of out) o.rows.forEach(x => {
     const merah = [], g = gj.map ? gj.map[x.nip] : null;
     if (!/^\d{18}$/.test(x.nip)) merah.push('NIP bukan 18 angka');
@@ -698,6 +698,25 @@ async function run4() {
     if (x.bayar > x.bruto - x.pph + 1) merah.push('Dibayarkan lebih besar dari nilai − pajak');
     if (merah.length) masalah.push({ merah: true, asn: o.k, skpd: '', nip: x.nip, nama: g ? g.nama : '', ket: merah.join('; ') });
   });
+  return masalah;
+}
+async function run4() {
+  const p = per(); let h = ''; const out = [];
+  const gj = await ambilGajiCek(p.y, p.m);
+  const jobs = [['PNS', 'pnsCocok', 'fmtPns', 'formattpns'], ['P3K', 'p3kCocok', 'fmtP3k', 'formattp3k']].filter(([k, a, b]) => (files[a] || []).length || carried[a] || (files[b] || []).length);
+  if (!jobs.length) throw new Error('Pilih file GAJI bulan ini dan format upload bulan lalu.');
+  for (const [k, a, b, base] of jobs) {
+    const src = await getOne(a, `${k} GAJI bulan ini`), tpl = await getOne(b, `Format upload ${k} bulan lalu`);
+    const rows = await T.readPencocokanRows(src.buffer);
+    const res = await T.buildUpload(tpl.buffer, rows, p.y, p.m);
+    const r = res.report, name = `${base}_${p.M}_${p.y}.xlsx`;
+    out.push({ k, name, res, rows });
+    h += `<h3>${kindTag(k)} Format upload ${k}</h3>`;
+    h += tiles([['Jumlah baris', fmt(r.rows)], ['Total nilai', fmt(r.bruto)], ['Total pajak', fmt(r.pph)], ['Total dibayarkan', fmt(r.bayar)], ['Tanggal', `${p.y}-${String(p.m).padStart(2, '0')}-01`]]);
+    h += msg('info', `Format sama dengan file "${esc(tpl.name)}". POTONGAN diisi ${r.zeroText ? "teks '0'" : 'angka 0'} seperti format bulan lalu.`);
+    h += `<div class="row" style="margin:8px 0 16px">${dlBtn('dl4' + k, 'Unduh ' + name)}</div>`;
+  }
+  const masalah = cekUpload(out, gj);
   const cekHtml = !gj.map ? msg('warn', 'Data gaji SIPATUH tidak terbaca, jadi NIP belum dicek ke data gaji.')
     : masalah.length ? msg('bad', `<b>JANGAN kirim ke kementerian dulu: ${masalah.length} baris MERAH.</b> Betulkan dulu (biasanya di file SKPD), lalu ulangi tahap 1–4.`) + tabelMasalah(masalah)
     : msg('ok', `Cek per pegawai lolos: semua NIP 18 angka, tidak ganda, ada di data gaji ${esc(T.MONTHS[gj.bulan - 1] || '')}/bulan sebelumnya dengan jenis ASN yang sesuai, dan angka pajak masuk akal.`);
@@ -708,6 +727,69 @@ async function run4() {
   finish(4);
 }
 $('#run4').onclick = () => busy(4, run4);
+
+// ---------- Gabungan sekali klik ----------
+let gabLengkap = false; // true = admin memilih cara lengkap tahap 1-4
+async function siapGab(ke) { // semua bulan sudah selesai sampai tahap 4?
+  const p = per(), jns = $('#jns').value, el = $('#gabSiap'); $('#gabJudul').textContent = 'Laporan gabungan ' + p.ms.map(namaBln).join(' + ') + ' ' + p.y;
+  $('#gabKlik').classList.remove('hide'); document.documentElement.classList.add('gabcepat'); $('#run6').disabled = true; el.innerHTML = '<p class="hint">⏳ Memeriksa laporan bulanan…</p>';
+  try {
+    const d = await Promise.all(p.ms.map(m => daftarLap({ y: p.y, m }, jns))), lama = await daftarLap(p, jnsSimpan(p)); if (ke !== muatKe) return true;
+    const butuh = ['GAB', 'PNSGAJI', 'P3KGAJI', 'FMTPNS', 'FMTP3K'], belum = p.ms.filter((m, i) => butuh.some(k => !d[i].some(x => x.kunci === k)));
+    if (belum.length) { document.documentElement.classList.remove('gabcepat'); el.innerHTML = msg('warn', `Laporan <b>${belum.map(namaBln).join(' dan ')}</b> belum selesai sampai tahap 4, jadi belum bisa digabung sekali klik. Selesaikan dulu laporan bulan itu, atau kerjakan tahap 1–4 di bawah.`); return false; }
+    const f = lama.find(x => x.kunci === 'FMTPNS');
+    el.innerHTML = msg('ok', `Laporan ${p.ms.map(namaBln).join(' dan ')} sudah selesai semua, siap digabung.`) + (f ? `<p class="hint">Gabungan ini pernah dibuat ${esc(f.waktu)}; filenya ada di <b>Arsip laporan</b> di atas. Klik lagi hanya kalau laporan bulanannya berubah.</p>` : '')
+      + '<p class="hint"><a href="#" id="gabCara">Pakai cara lengkap tahap 1–4</a> (hanya kalau perlu Data TPP gabungan)</p>';
+    $('#gabCara').onclick = e => { e.preventDefault(); gabLengkap = true; muatBulanLalu(); };
+    $('#run6').disabled = false; return true;
+  } catch (e) { if (ke === muatKe) { document.documentElement.classList.remove('gabcepat'); el.innerHTML = msg('bad', 'Laporan bulanan tidak bisa diperiksa: ' + esc(e.message)); } return false; }
+}
+async function run6() {
+  const p = per(), ke = muatKe, jns = $('#jns').value, sm = (l, c) => l.reduce((a, x) => a + (x[c] || 0), 0), akhir = p.ms[p.ms.length - 1];
+  const ambil = async (m, kunci) => { const g = await api('getLaporan', { tahun: p.y, bulan: m, jenis: jns, kunci }); return unb64(g.data); };
+  const grup = new Map(), total = [], perKind = { PNS: new Map(), P3K: new Map() }, urut = { PNS: [], P3K: [] }, lepas = []; // lepas: ada TPP, tetapi waktu itu tidak ada di tarikan gaji SIPD bulannya
+  for (const m of p.ms.slice().reverse()) { // bulan terakhir dulu, supaya urutan pegawai mengikuti SIPD terbaru
+    const gab = T.readGabunganWb(await T.loadWb(await ambil(m, 'GAB')));
+    for (const k of ['PNS', 'P3K']) {
+      const buf = await ambil(m, k + 'GAJI'), { nama, tpp } = await T.readSipdNama(buf, k), baris = await T.readPencocokanRows(buf);
+      if (tpp && (tpp.n !== gab[k].length || ['bruto', 'bpjs', 'pph'].some(c => tpp[c] !== sm(gab[k], c)))) throw new Error(`Laporan ${namaBln(m)} (${k}) berubah sesudah pencocokan. Ulangi tahap 2–4 bulan itu dulu, baru digabung.`);
+      total.push({ m, k, n: baris.length, bruto: sm(baris, 'bruto'), pph: sm(baris, 'pph'), bayar: sm(baris, 'bayar') });
+      baris.forEach(x => { const y = perKind[k].get(x.nip); if (y) { y.bruto += x.bruto; y.pph += x.pph; y.bayar += x.bayar; } else { const z = { nip: x.nip, bruto: x.bruto, pph: x.pph, bayar: x.bayar, m }; perKind[k].set(x.nip, z); urut[k].push(z); } });
+      const diSipd = new Set(baris.map(x => x.nip)), betul = T.barisBpjs(gab[k], nama).rows; // NIP sudah dibetulkan sesuai SIPD, sama dengan format pusat
+      betul.forEach(x => { if (!diSipd.has(x.nip)) lepas.push({ m, k, nip: x.nip, nama: x.nama, skpd: x.skpd, bruto: x.bruto, pph: x.pph, bayar: x.bayar }); });
+      betul.forEach((x, i) => { if (!grup.has(x.skpd)) grup.set(x.skpd, { PNS: new Map(), P3K: new Map() }); const g = grup.get(x.skpd)[k], key = /^\d{18}$/.test(x.nip) ? x.nip : '#' + m + '_' + i, y = g.get(key);
+        if (y) { y[2] += x.bruto; y[3] += x.bpjs; y[4] += x.pph; y[5] += x.bayar; } else g.set(key, [x.nip, x.nama, x.bruto, x.bpjs, x.pph, x.bayar]); });
+    }
+  }
+  // Pegawai yang belum ada di SIPD waktu laporan bulanannya, tetapi ada di bulan lain gabungan ini (mis. CPNS baru): TPP-nya ikut dijumlahkan.
+  const susul = lepas.filter(x => x.bruto && perKind[x.k].has(x.nip)), luar = lepas.filter(x => x.bruto && !perKind[x.k].has(x.nip));
+  susul.forEach(x => { const y = perKind[x.k].get(x.nip); y.bruto += x.bruto; y.pph += x.pph; y.bayar += x.bayar; });
+  const list = [];
+  for (const [label, g] of grup) { const wb = new ExcelJS.Workbook();
+    for (const k of ['PNS', 'P3K']) { const ws = wb.addWorksheet(k); ws.addRow(['NO', 'NIP', 'NAMA', 'BRUTO', 'BPJS', 'PPH 21', 'DIBAYARKAN']); [...g[k].values()].forEach((x, i) => ws.addRow([i + 1].concat(x))); }
+    list.push({ name: label, label, buffer: await wb.xlsx.writeBuffer() }); }
+  const G = await T.buildGabungan(list, null, {}), nameG = `gabungan_${p.M.toLowerCase()}.xlsx`, out = [];
+  for (const k of ['PNS', 'P3K']) { const base = k === 'PNS' ? 'formattpns' : 'formattp3k', res = await T.buildUpload(await ambil(akhir, 'FMT' + k), urut[k], p.y, p.m), R = res.report, t = [...total, ...susul].filter(x => x.k === k);
+    if (R.bruto !== sm(t, 'bruto') || R.pph !== sm(t, 'pph') || R.bayar !== sm(t, 'bayar')) throw new Error(`Jumlah gabungan ${k} tidak sama dengan jumlah laporan bulanannya. File tidak dibuat.`);
+    if (['bruto', 'pph', 'bayar'].some(c => G.report.totals[k][c] !== R[c] + sm(luar.filter(x => x.k === k), c))) throw new Error(`Jumlah format pusat ${k} tidak sama dengan file gabungan. File tidak dibuat.`);
+    out.push({ k, name: `${base}_${p.M}_${p.y}.xlsx`, res, rows: urut[k] }); }
+  const gj = await ambilGajiCek(p.y, p.m), masalah = cekUpload(out, gj); if (ke !== muatKe) return;
+  const hanya = [...urut.PNS, ...urut.P3K].filter(x => x.m !== akhir);
+  let h = !gj.map ? msg('warn', 'Data gaji SIPATUH tidak terbaca, jadi NIP belum dicek ke data gaji.') : masalah.length ? msg('bad', `<b>JANGAN kirim ke kementerian dulu: ${masalah.length} baris MERAH.</b>`) + tabelMasalah(masalah) : '';
+  h += msg('ok', '<b>Gabungan sama persis dengan jumlah laporan bulanannya' + (susul.length ? ', ditambah ' + susul.length + ' TPP susulan di tabel bawah' : '') + '</b>' + (gj.map && !masalah.length ? ', dan semua NIP lolos cek: 18 angka, tidak ganda, ada di data gaji.' : '.'));
+  h += table([{ h: 'Laporan', k: 'l' }, { h: 'Baris', k: 'n', n: 1 }, { h: 'Nilai', k: 'bruto', n: 1 }, { h: 'Pajak', k: 'pph', n: 1 }, { h: 'Dibayarkan', k: 'bayar', n: 1 }],
+    out.flatMap(o => [...total.filter(x => x.k === o.k).sort((a, b) => a.m - b.m).map(x => Object.assign({ l: `${o.k} ${namaBln(x.m)}` }, x)), ...susul.filter(x => x.k === o.k).map(x => Object.assign({ l: `+ ${x.nama} (${x.skpd}), TPP ${namaBln(x.m)}, waktu itu belum ada di SIPD` }, x)), Object.assign({ l: `${o.k} GABUNGAN`, n: o.res.report.rows }, { bruto: o.res.report.bruto, pph: o.res.report.pph, bayar: o.res.report.bayar })]));
+  h += '<h3>Untuk dikirim ke pusat</h3><div class="row" style="margin:8px 0 12px">' + out.map(o => dlBtn('dl6' + o.k, 'Unduh ' + o.name)).join('') + '</div><h3>Untuk arsip BPKAD</h3><div class="row" style="margin:8px 0 12px">' + dlBtn('dl6G', 'Unduh ' + nameG) + '</div>';
+  const T6 = G.report.totals; h += `<p class="hint">File gabungan: ${fmt(G.report.count.PNS)} PNS + ${fmt(G.report.count.P3K)} P3K, bruto Rp${fmt(T6.PNS.bruto + T6.P3K.bruto)}, dibayarkan Rp${fmt(T6.PNS.bayar + T6.P3K.bayar)}.</p>`;
+  if (luar.length) h += det(`Ada TPP, tetapi tidak masuk format pusat karena tidak ada di tarikan gaji SIPD (${luar.length} baris, bruto Rp${fmt(sm(luar, 'bruto'))}), sama seperti laporan bulanannya`, table([{ h: 'Bulan', f: x => namaBln(x.m) }, { h: 'SKPD', k: 'skpd' }, { h: 'NIP', k: 'nip' }, { h: 'Nama', k: 'nama' }, { h: 'Bruto', k: 'bruto', n: 1 }], luar));
+  if (hanya.length) h += det(`Tidak ada di tarikan gaji ${namaBln(akhir)}, tetapi ada di bulan sebelumnya (${hanya.length} orang), tetap ikut`, table([{ h: 'NIP', k: 'nip' }, { h: 'Nama', f: x => (gj.map && gj.map[x.nip] || {}).nama || '' }, { h: 'Bulan', f: x => namaBln(x.m) }, { h: 'Nilai', k: 'bruto', n: 1 }], hanya));
+  $('#out6').innerHTML = h + '<div class="simpan-info"></div>';
+  $('#dl6G').onclick = () => download(G.buffer, nameG);
+  for (const o of out) $('#dl6' + o.k).onclick = () => { if (masalah.length && !confirm(masalah.length + ' baris MERAH (NIP/angka salah). Laporan ke kementerian tidak boleh salah.\n\nTetap unduh?')) return; download(o.res.buffer, o.name); };
+  const j = jnsSimpan(p); await simpanHasil('GAB', nameG, G.buffer, p, null, j); for (const o of out) await simpanHasil(o.k === 'PNS' ? 'FMTPNS' : 'FMTP3K', o.name, o.res.buffer, p, null, j);
+  if (ke === muatKe) document.querySelectorAll('.simpan-info').forEach(x => { if (!/belum/i.test(x.textContent)) x.textContent = '✓ Tersimpan di Arsip laporan.'; });
+}
+$('#run6').onclick = () => busy(6, run6);
 
 // ---------- Laporan BPJS, paling akhir (permintaan Vard 27 Des 2026) ----------
 // Bahan dari tahap 2-3 yang baru dikerjakan; kalau halaman sudah ditutup, diambil dari arsip periode yang sama.

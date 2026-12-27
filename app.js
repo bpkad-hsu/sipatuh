@@ -309,13 +309,26 @@
     $('gBatal').textContent = wajib ? 'Keluar' : 'Kembali';
     ['gLama','gBaru','gUlang'].forEach(function (i) { $(i).value = ''; $(i).disabled = wajib && !pin; });
   }
+  // Cadangan database: satu kali sehari, di latar belakang. Gagal di sini tidak mengganggu pekerjaan; hasilnya terlihat di menu Pengaturan.
+  function cadanganHarian() {
+    if (S.cadangan || S.user.LIHAT || isBpjs()) return; S.cadangan = true;
+    api('cadangan', {}).catch(function (e) { console.warn('cadangan', e.message); });
+  }
+  function kartuCadangan() {
+    api('cadangan', { daftar:true }).then(function (j) {
+      var f = j.files, hari = new Date(Date.now() + 288e5).toISOString().slice(0, 10), basi = !f.length || (new Date(hari) - new Date(f[0].waktu.slice(0, 10))) / 864e5 > 3;
+      $('aCad').innerHTML = (f.length ? '<div class="' + (basi ? 'peringatan' : 'info') + '">Cadangan terakhir: <b>' + esc(f[0].waktu) + '</b> WITA (' + esc(f[0].jenis) + ').</div>' : '<div class="peringatan">Belum ada cadangan. Klik <b>Buat cadangan sekarang</b>.</div>') +
+        (f.length ? '<div class="tabel"><table><thead><tr><th>Waktu (WITA)</th><th>Jenis</th><th></th></tr></thead><tbody>' + f.map(function (x) { return '<tr><td>' + esc(x.waktu) + '</td><td>' + esc(x.jenis) + '</td><td><a href="' + esc(x.url) + '" target="_blank" rel="noopener">Buka</a></td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+        '<p><a href="' + esc(j.url) + '" target="_blank" rel="noopener">Buka folder cadangan di Google Drive</a></p>';
+    }).catch(function (e) { pesan($('aCad'), 'galat', /AKSI_TIDAK_DIKENAL/.test(e.message) ? 'Cadangan perlu Code.gs versi 2.5. Deploy versi baru dulu.' : 'Daftar cadangan tidak bisa dibaca: ' + esc(e.message)); });
+  }
   function tampil() {
     ['vLogin','vGanti','vUtama'].forEach(function (v) { $(v).classList.add('sembunyi'); });
     if (!S.token) { $('vLogin').classList.remove('sembunyi'); return; }
     // Login pertama / PIN di-reset: wajib ganti PIN; email kosong: wajib isi email. EMAIL undefined = Code.gs lama, tidak dipaksa.
     if (S.user.WAJIB_GANTI || S.user.EMAIL === '' || S.akunSaya) { tampilAkun(); return; }
     $('vUtama').classList.remove('sembunyi');
-    gambarLihat();
+    gambarLihat(); cadanganHarian();
     $('hUser').textContent = rapi(S.user.NAMA_SKPD); $('hInisial').textContent = String(S.user.NAMA_SKPD || '?').replace(/[^A-Z0-9 ]/gi, '').split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase();
     $('hPeran').textContent = (isAnggaran() || isBpjs() ? '' : (isAdmin() ? 'Administrator' : 'Operator SKPD') + ' · ') + S.user.USERNAME;
     var menu = isAdmin()
@@ -812,11 +825,15 @@
     });
     return hasil;
   }
+  /** Nomor bulan dari tulisan SIMGAJI (NOPEMBER = NOVEMBER, PEBRUARI = FEBRUARI, singkatan); 0 = tidak dikenal. */
+  function nomorBulan(t) {
+    return { JAN:1, FEB:2, PEB:2, MAR:3, APR:4, MEI:5, JUN:6, JUL:7, AGU:8, AGT:8, AGS:8, SEP:9, OKT:10, NOV:11, NOP:11, DES:12 }[String(t || '').toUpperCase().slice(0, 3)] || 0;
+  }
   /** Hasil: { daftar:bool, bulan, tahun, satker, peg:[{nip,nama,tgl,sts,gol,mkg,npwp,rek,f:{...},cek:[...]}] } */
   function bacaGajiPdf(hal) {
     var semua = teksPdf(hal).join('\n'), hasil = { daftar:/DAFTAR PEMBAYARAN GAJI/i.test(semua), bulan:0, tahun:0, satker:'', peg:[] };
     var mb = semua.match(/BULAN\s*:\s*([A-Z]+)\s+(\d{4})/i);
-    if (mb) { hasil.bulan = BULAN.map(function (b) { return b.toUpperCase(); }).indexOf(mb[1].toUpperCase()); hasil.tahun = Number(mb[2]); }
+    if (mb) { hasil.bulan = nomorBulan(mb[1]); hasil.tahun = Number(mb[2]); }
     if (/DAFTAR PEMBAYARAN KEKURANGAN GAJI/i.test(semua)) return bacaRapelPdf(hal, hasil);
     if (!hasil.daftar) return hasil;
     var kepala = null;
@@ -2283,8 +2300,8 @@
   /* ---------- LAPORAN TPP (khusus BPKAD): gabungan, Data TPP, pencocokan gaji SIPD, format upload ---------- */
   function vLaporan() {
     $('aksiHal').innerHTML = '<button class="ke2 kecil" id="lapTab">Buka di tab baru</button>';
-    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.8c&tahun=' + S.tahun, '_blank'); };
-    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.8c&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.9&tahun=' + S.tahun, '_blank'); };
+    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.9&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
   }
 
   /* ---------- BPJS 4% (khusus BPKAD, permintaan Vard 27 Des 2026) ----------
@@ -2322,7 +2339,7 @@
       S.bpjsBagian = k;
       document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.classList.toggle('aktif', b.dataset.b === k); });
       if (k === 'b4') return vBpjs4();
-      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.8c&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.9&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
     }
     document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.onclick = function () { buka(b.dataset.b); }; });
     buka(S.bpjsBagian || 'lap');
@@ -2525,14 +2542,15 @@
   var NAMA_CARA = { TER:'TER digabung gaji (+ rampung)', GOL:'Cara lama: tarif golongan 0/5/15% (final)', FILE:'Cara lama: pakai PPh dari file SKPD' };
   /* ---------- PENGATURAN (khusus BPKAD): aturan per tahun yang wajib diikuti SKPD + kunci TPP per bulan ---------- */
   function vAtur() {
-    var t = S.tahun;
+    var t = S.tahun, cad = '<div class="kartu"><h2>Cadangan database</h2><div class="info">Seluruh data SIPATUH disalin otomatis <b>satu kali sehari</b>, saat SIPATUH pertama dibuka hari itu. Yang disimpan 14 salinan otomatis dan 5 salinan manual terakhir, di Google Drive BPKAD dan tidak dibagikan ke siapa pun.</div><div class="baris"><button id="aCadBuat">Buat cadangan sekarang</button></div><div id="aCad">Memuat…</div></div>';
     $('isi').innerHTML = '<div class="kartu"><h2>Aturan hitung TPP tahun ' + t + ' (wajib diikuti semua SKPD)</h2>' +
       '<div class="baris"><label>Cara hitung PPh TPP <select id="aPph"><option value="">— belum ditetapkan —</option><option value="TER">' + NAMA_CARA.TER + '</option><option value="GOL">' + NAMA_CARA.GOL + '</option><option value="FILE">' + NAMA_CARA.FILE + '</option></select></label>' +
       '<label>BPJS 1% pegawai <select id="aBpjs"><option value="OTO">Dihitung SIPATUH: 1% × nilai TPP, batas Rp12 jt bersama gaji</option><option value="FILE">Pakai angka BPJS di file SKPD</option></select></label>' +
       '<label>Masa Desember / bulan berhenti <select id="aAkhir"><option value="RAMPUNG">Rampung (hitung setahun)</option><option value="BULANAN">Bulanan (TER biasa)</option></select></label>' +
       '<button id="aSimpan">Simpan aturan ' + t + '</button></div>' +
       '<div class="info">Pilihan ini muncul terkunci di layar SKPD (menu Hitung TPP). Selama cara hitung PPh <b>belum ditetapkan</b>, SKPD tidak bisa menyimpan TPP. Untuk tahun lain, ganti Tahun di kanan atas. TER berlaku bila aturannya sudah jalan; kalau belum, pilih cara lama.</div><div id="aInfo"></div></div>' +
-      '<div class="kartu"><h2>Kunci TPP per bulan ' + t + '</h2><div class="info">Setelah laporan bulan itu dibuat, kunci TPP bulan tersebut: SKPD tidak bisa menyimpan/mengganti lagi. BPKAD tetap bisa, dan bisa membuka kunci.</div><div id="aKunci">Memuat…</div></div>';
+      '<div class="kartu"><h2>Kunci TPP per bulan ' + t + '</h2><div class="info">Setelah laporan bulan itu dibuat, kunci TPP bulan tersebut: SKPD tidak bisa menyimpan/mengganti lagi. BPKAD tetap bisa, dan bisa membuka kunci.</div><div id="aKunci">Memuat…</div></div>' + cad;
+    kartuCadangan(); $('aCadBuat').onclick = function () { jalan('Menyalin database…', api('cadangan', { manual:true })).then(kartuCadangan).catch(function (e) { pesan($('aCad'), 'galat', 'Cadangan gagal: ' + esc(e.message)); }); };
     api('getPengaturan', { tahun:t }).then(function (j) { var a = j.atur || {};
       $('aPph').value = a.caraPph || ''; $('aBpjs').value = a.caraBpjs || 'OTO'; $('aAkhir').value = a.akhir || 'RAMPUNG';
       $('aInfo').innerHTML = a.caraPph ? '<div class="info">Berlaku: <b>' + NAMA_CARA[a.caraPph] + '</b>' + (a.waktu ? ', ditetapkan ' + esc(a.waktu) + ' oleh ' + esc(a.oleh) : '') + '.</div>' : '<div class="peringatan">Tahun ' + t + ' <b>belum ditetapkan</b>: SKPD belum bisa menyimpan TPP.</div>';
