@@ -83,6 +83,7 @@ input.pph{width:110px;text-align:right}
 input[type=file]{font:inherit;font-size:13px;color:var(--mute)}
 input[type=file]::file-selector-button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:7px 14px;margin-right:10px;background:var(--pri2);color:#fff;cursor:pointer}
 input[type=file]::file-selector-button:hover{background:var(--pri)}
+html.bpjs #tabs,html.bpjs #muatInfo{display:none!important}
 html.emb body{background:transparent}
 html.emb body header{padding:0 0 0}
 html.emb body header .in,html.emb body main,html.emb body footer{max-width:none}
@@ -95,6 +96,7 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 </head>
 <body>
 <script>try{if(window.self!==window.top)document.documentElement.classList.add("emb")}catch(e){document.documentElement.classList.add("emb")}</script>
+<script>if(/[?&]bagian=bpjs/.test(location.search))document.documentElement.classList.add("bpjs")</script>
 <header><div class="in">
   <div><h1>Laporan TPP</h1><p>SIPATUH · data TPP diambil dari unggahan SKPD; file diolah di browser ini dan tidak dikirim ke mana pun</p></div>
   <div class="period"><label for="bln">Bulan TPP</label><select id="bln"></select><input id="thn" type="number" min="2024" max="2100" style="width:90px"><details class="gabbox" id="gabBox"><summary id="gabSum">+ Gabung bulan lain</summary><div id="gabList"></div></details><span id="muatInfo" style="font-size:13px;margin-left:10px"></span></div>
@@ -140,7 +142,7 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
     <div class="files">
       <div class="drop" data-in="data"><div class="t">Data TPP bulan ini</div><div class="d">Otomatis dari tahap 2, atau pilih file Data TPP</div><input type="file" accept=".xlsx"><div class="f none">Belum ada</div></div>
       <div class="drop" data-in="pnsTpl"><div class="t">PNS GAJI bulan lalu</div><div class="d">File pencocokan PNS bulan lalu</div><input type="file" accept=".xlsx"><div class="f none">Belum ada file</div></div>
-      <div class="drop" data-in="pnsSipd"><div class="t">Tarikan gaji SIPD PNS</div><div class="d">File Excel dari SIPD (kolom nip, nama, nmskpd, tjtpp…)</div><input type="file" accept=".xlsx"><div class="f none">Belum ada file</div></div>
+      <div class="drop" data-in="pnsSipd"><div class="t">Tarikan gaji SIPD PNS</div><div class="d">File Excel asli, jangan diedit (kolom nip, nama, nmskpd, tjtpp…)</div><input type="file" accept=".xlsx"><div class="f none">Belum ada file</div></div>
       <div class="drop" data-in="p3kTpl"><div class="t">P3K GAJI bulan lalu</div><div class="d">File pencocokan P3K bulan lalu</div><input type="file" accept=".xlsx"><div class="f none">Belum ada file</div></div>
       <div class="drop" data-in="p3kSipd"><div class="t">Tarikan gaji SIPD P3K</div><div class="d">File Excel dari SIPD</div><input type="file" accept=".xlsx"><div class="f none">Belum ada file</div></div>
     </div>
@@ -161,14 +163,36 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
     <div class="row"><button class="btn" id="run4">Buat format upload</button><div class="busy" id="busy4"><div class="spin"></div><span>Sedang diolah…</span></div></div>
     <div id="out4"></div>
   </section>
+
+  <!-- LAPORAN BPJS: tampil di menu BPJS (laporan-tpp.html?bagian=bpjs), bukan di menu Laporan TPP -->
+  <section class="card hide" data-step="5">
+    <h2>Laporan BPJS atas TPP</h2>
+    <p class="hint">Dibuat otomatis setelah laporan ke pusat bulan itu selesai (tahap 4 di menu Laporan TPP), dari data yang sama dan NIP yang sudah dicocokkan dengan SIPD. Tidak perlu memilih file. Tiap pegawai dicek lagi ke data gaji SIMGAJI.</p>
+    <div class="row"><button class="btn" id="run5">Buat ulang</button><div class="busy" id="busy5"><div class="spin"></div><span>Sedang diolah…</span></div></div>
+    <div id="out5"></div>
+  </section>
+
+  <!-- FILE GAJI ASLI: tampil di menu BPJS -->
+  <section class="card hide" id="gajiAsli">
+    <h2>File gaji untuk BPJS</h2>
+    <p class="hint">File tarikan gaji PNS dan P3K, disimpan dan diunduh <b>persis seperti aslinya</b> (isi, format, dan nama file tidak diubah). Cukup dipilih sekali: di sini atau di tahap 3 menu Laporan TPP.</p>
+    <div id="gajiAsliIsi"></div>
+  </section>
+
+  <!-- BAGIKAN KE AKUN BPJS: tampil di menu BPJS -->
+  <section class="card hide" id="bagi">
+    <h2>Bagikan ke BPJS</h2>
+    <p class="hint">Akun BPJS baru bisa mengunduh setelah Anda membagikannya di sini. Tiap file bisa dibagikan sendiri begitu tersedia, tidak perlu menunggu ketiganya. Yang terlihat hanya Laporan BPJS TPP (versi kirim), gaji PNS, dan gaji P3K. File CEK dan Tagihan 4% tidak pernah terlihat.</p>
+    <div id="bagiIsi"></div><div id="bagiInfo"></div>
+  </section>
 </main>
-<footer>Tips: hasil tiap tahap disimpan otomatis di SIPATUH dan bulan depan dipakai sendiri sebagai "bulan lalu". Tiap bulan cukup pilih register SP2D (tahap 2) dan tarikan gaji SIPD PNS/P3K (tahap 3). Yang dilaporkan ke pusat hanya formattpns dan formattp3k (tahap 4).</footer>
+<footer>Tips: hasil tiap tahap disimpan otomatis di SIPATUH dan bulan depan dipakai sendiri sebagai "bulan lalu". Tiap bulan cukup pilih register SP2D (tahap 2) dan tarikan gaji SIPD PNS/P3K (tahap 3). Yang dilaporkan ke pusat hanya formattpns dan formattp3k (tahap 4). Laporan untuk BPJS dibuat di menu BPJS setelah laporan ini selesai.</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="tpp-core.js?v=2.5"></script>
+<script src="tpp-core.js?v=2.7"></script>
 <script>
 (function(){
 'use strict';
@@ -291,13 +315,14 @@ $('#bln').addEventListener('change', drawGab); setTimeout(drawGab, 0);
 function gantiPeriode() { // file bulan lain tidak dibawa ke periode baru
   for (const k of Object.keys(files)) files[k] = []; for (const k of Object.keys(carried)) delete carried[k];
   document.querySelectorAll('.drop').forEach(d => { delete d.dataset.manual; const i = d.querySelector('input'); if (i) i.value = ''; showFiles(d.dataset.in); });
-  for (const n of [1, 2, 3, 4]) { const o = document.getElementById('out' + n); if (o) o.innerHTML = ''; delete done[n]; }
+  for (const n of [1, 2, 3, 4, 5]) { const o = document.getElementById('out' + n); if (o) o.innerHTML = ''; delete done[n]; }
   if (typeof gabOverrides !== 'undefined') gabOverrides = {}; drawMap(); drawTabs(curStep); muatBulanLalu(); arsipKotor();
 }
 ['#bln', '#thn', '#jns'].forEach(id => { const el = $(id); if (el) el.addEventListener('change', gantiPeriode); });
 setTimeout(() => muatBulanLalu(), 0);
 
 // ---------- tab ----------
+const MODE_BPJS = document.documentElement.classList.contains('bpjs');
 const STEPS = ['Gabungan', 'Data TPP', 'Pencocokan gaji', 'Format upload'];
 const done = {};
 function drawTabs(cur) {
@@ -306,7 +331,12 @@ function drawTabs(cur) {
 let curStep = 1;
 function go(n) { curStep = n; document.querySelectorAll('section[data-step]').forEach(s => s.classList.toggle('hide', Number(s.dataset.step) !== n)); drawTabs(n); window.scrollTo(0, 0); }
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(Number(b.dataset.go)); });
-function finish(n) { done[n] = true; drawTabs(curStep); }
+function finish(n) { // tahap n baru dikerjakan: hasil tahap sesudahnya jadi usang dan harus diulang
+  done[n] = true; const buang = n < 2 ? ['data', 'pnsCocok', 'p3kCocok'] : n < 3 ? ['pnsCocok', 'p3kCocok'] : [];
+  for (let i = n + 1; i <= 4; i++) if (done[i]) { delete done[i]; const o = $('#out' + i); if (o) o.innerHTML = ''; }
+  buang.forEach(k => { if (carried[k]) { delete carried[k]; showFiles(k); } });
+  drawTabs(curStep);
+}
 
 // ---------- input file ----------
 const files = {};      // key -> [File]
@@ -332,7 +362,9 @@ document.querySelectorAll('.drop').forEach(d => {
 async function getOne(key, label) {
   const f = (files[key] || [])[0];
   if (f) return { name: f.name, buffer: await readBuf(f) };
-  if (carried[key]) return carried[key];
+  if (carried[key]) { const c = carried[key]; // hasil tersimpan baru diambil dari SIPATUH saat dipakai
+    if (!c.buffer) { const p = per(), g = await api('getLaporan', { tahun: p.y, bulan: p.m, jenis: c.jenis || jnsSimpan(p), kunci: c.kunci }); c.buffer = unb64(g.data); }
+    return c; }
   throw new Error(`File "${label}" belum dipilih.`);
 }
 function carry(key, name, buffer, asal) { carried[key] = { name, buffer, asal }; files[key] = []; const inp = document.querySelector(`[data-in="${key}"] input`); if (inp) inp.value = ''; showFiles(key); }
@@ -354,8 +386,9 @@ async function simpanHasil(kunci, name, buffer, q, akhiran) {
 }
 // ---------- Arsip laporan: file yang sudah pernah dibuat, diunduh lagi tanpa mengulang tahap 1-4 ----------
 // File BPJS disimpan dengan jenis tambahan (…BPJS / …BPJSCEK, kunci DATA) supaya Code.gs tidak perlu diganti.
-const ARSIP = [['GAB', '', 'Gabungan TPP', 'tahap 1'], ['DATA', '', 'Data TPP', 'tahap 2'], ['DATA', 'BPJS', 'Laporan BPJS — untuk dikirim ke BPJS', 'tahap 2'], ['DATA', 'BPJSCEK', 'Laporan BPJS (CEK) — untuk pengecekan', 'tahap 2'],
+const ARSIP_SEMUA = [['GAB', '', 'Gabungan TPP', 'tahap 1'], ['DATA', '', 'Data TPP', 'tahap 2'], ['DATA', 'BPJS', 'Laporan BPJS — untuk dikirim ke BPJS', 'menu ini'], ['DATA', 'BPJSCEK', 'Laporan BPJS (CEK) — untuk pengecekan', 'menu ini'],
   ['PNSGAJI', '', 'Pencocokan gaji PNS', 'tahap 3'], ['P3KGAJI', '', 'Pencocokan gaji P3K', 'tahap 3'], ['FMTPNS', '', 'Format ke pusat PNS (formattpns)', 'tahap 4'], ['FMTP3K', '', 'Format ke pusat P3K (formattp3k)', 'tahap 4']];
+const ARSIP = ARSIP_SEMUA.filter(x => /^BPJS/.test(x[1]) === MODE_BPJS);
 let arsipKe = 0;
 function arsipKotor() { const b = $('#arsipBox'); if (b && b.open) muatArsip(); }
 async function muatArsip() {
@@ -365,17 +398,110 @@ async function muatArsip() {
     const hasil = await Promise.all(['', 'BPJS', 'BPJSCEK'].map(a => api('listLaporan', { tahun: p.y, bulan: p.m, jenis: j + a }).then(x => [a, x.files || []])));
     if (ke !== arsipKe) return; const peta = Object.fromEntries(hasil), baris = ARSIP.map(([k, a, label, tahap]) => ({ k, a, label, tahap, f: (peta[a] || []).find(x => x.kunci === k) }));
     if (!baris.some(x => x.f)) { el.innerHTML = msg('warn', `Belum ada file laporan ${p.M} ${p.y} yang tersimpan. File tersimpan otomatis setiap kali tahap 1–4 dijalankan.`); return; }
-    el.innerHTML = '<div class="tblwrap"><table><thead><tr><th>Laporan</th><th>Nama file</th><th>Disimpan</th><th></th></tr></thead><tbody>' + baris.map((x, i) => `<tr><td><b>${x.label}</b></td><td>${x.f ? esc(x.f.nama) : '<span style="color:var(--mute)">belum ada, jalankan ' + x.tahap + '</span>'}</td><td>${x.f ? esc(x.f.waktu) : '–'}</td><td>${x.f ? `<button class="btn sec" data-arsip="${i}">Unduh</button>` : ''}</td></tr>`).join('') + '</tbody></table></div>';
+    el.innerHTML = '<div class="tblwrap"><table><thead><tr><th>Laporan</th><th>Nama file</th><th>Disimpan</th><th></th></tr></thead><tbody>' + baris.map((x, i) => `<tr><td><b>${x.label}</b></td><td>${x.f ? esc(x.f.nama) : '<span style="color:var(--mute)">belum ada, jalankan ' + (MODE_BPJS ? 'tahap 1–4 di menu Laporan TPP' : x.tahap) + '</span>'}</td><td>${x.f ? esc(x.f.waktu) : '–'}</td><td>${x.f ? `<button class="btn sec" data-arsip="${i}">Unduh</button>` : ''}</td></tr>`).join('') + '</tbody></table></div>';
     el.querySelectorAll('[data-arsip]').forEach(b => b.onclick = async () => { const x = baris[Number(b.dataset.arsip)]; b.disabled = true; b.textContent = 'Mengambil…';
       try { const g = await api('getLaporan', { tahun: p.y, bulan: p.m, jenis: j + x.a, kunci: x.k }); download(unb64(g.data), g.nama); b.textContent = 'Unduh'; } catch (e) { alert(e.message); b.textContent = 'Unduh'; } b.disabled = false; });
   } catch (e) { if (ke === arsipKe) el.innerHTML = msg('bad', 'Arsip tidak bisa dibuka: ' + esc(e.message)); }
 }
 $('#arsipBox').addEventListener('toggle', () => { if ($('#arsipBox').open) muatArsip(); });
 let muatKe = 0;
+// ---------- File gaji asli (tarikan gaji PNS/P3K), disimpan byte demi byte tanpa diolah (permintaan Vard 27 Des 2026) ----------
+const JNS_ASLI = 'GAJIASLI', KUNCI_ASLI = { PNS: 'PNSGAJI', P3K: 'P3KGAJI' };
+const daftarAsli = async (y, m) => ((await api('listLaporan', { tahun: y, bulan: m, jenis: JNS_ASLI })).files || []);
+const namaBln = m => T.MONTHS[m - 1][0] + T.MONTHS[m - 1].slice(1).toLowerCase();
+// Salah bulan atau tertukar PNS/P3K ditolak. ms = bulan yang boleh.
+async function cekTarikan(buffer, kind, y, ms) {
+  const x = await T.infoTarikan(buffer);
+  if (!x) throw new Error('File ini bukan tarikan gaji (baris pertama harus berisi judul kolom nip, nama, nmskpd, tjtpp).');
+  if (x.jenis && x.jenis !== kind) throw new Error(`File ini berisi gaji ${x.jenis}, bukan ${kind}.`);
+  if (x.bulan && (x.tahun !== y || !ms.includes(x.bulan))) throw new Error(`File gaji ${kind} ini bulan ${namaBln(x.bulan)} ${x.tahun}, bukan ${ms.map(namaBln).join(' / ')} ${y}.`);
+  return x;
+}
+async function simpanAsli(kind, name, buffer, y, m) { await api('simpanLaporan', { tahun: y, bulan: m, jenis: JNS_ASLI, kunci: KUNCI_ASLI[kind], nama: name, data: b64(buffer) }); }
+// Tahap 3: kotak tarikan gaji terisi sendiri kalau file bulan ini sudah pernah disimpan.
+async function isiTarikan(ke) {
+  const p = per(); let d; try { d = await daftarAsli(p.y, p.m); } catch (e) { return; }
+  if (ke !== muatKe) return;
+  for (const [kind, key] of [['PNS', 'pnsSipd'], ['P3K', 'p3kSipd']]) { const f = d.find(x => x.kunci === KUNCI_ASLI[kind]);
+    if (f && !(files[key] || []).length) { carried[key] = { name: f.nama, kunci: f.kunci, jenis: JNS_ASLI, asal: 'tersimpan ' + f.waktu }; showFiles(key); } }
+}
+async function gambarGajiAsli() {
+  const p = per(), ke = muatKe, el = $('#gajiAsliIsi'); el.innerHTML = '<p class="hint">⏳ Mencari file tersimpan…</p>';
+  let baris = [];
+  try { for (const m of p.ms) { const d = await daftarAsli(p.y, m); for (const kind of ['PNS', 'P3K']) baris.push({ m, kind, f: d.find(x => x.kunci === KUNCI_ASLI[kind]) }); } }
+  catch (e) { if (ke === muatKe) el.innerHTML = msg('bad', 'Daftar file tidak bisa dibuka: ' + esc(e.message)); return; }
+  if (ke !== muatKe) return;
+  el.innerHTML = '<div class="tblwrap"><table><thead><tr><th>Gaji</th><th>Nama file</th><th>Disimpan</th><th></th></tr></thead><tbody>' + baris.map((x, i) => `<tr><td><b>${x.kind} ${namaBln(x.m)} ${p.y}</b></td><td>${x.f ? esc(x.f.nama) : '<span style="color:var(--mute)">belum ada</span>'}</td><td>${x.f ? esc(x.f.waktu) : '–'}</td>` +
+    `<td style="white-space:nowrap">${x.f ? `<button class="btn sec" data-asli="${i}">Unduh</button> ` : ''}<button class="btn sec" data-pilih="${i}">${x.f ? 'Ganti file' : 'Pilih file'}</button></td></tr>`).join('') + '</tbody></table></div><div id="gajiAsliInfo"></div>';
+  const info = (c, t) => { if (ke === muatKe) $('#gajiAsliInfo').innerHTML = msg(c, t); };
+  el.querySelectorAll('[data-asli]').forEach(b => b.onclick = async () => { const x = baris[Number(b.dataset.asli)]; b.disabled = true; b.textContent = 'Mengambil…';
+    try { const g = await api('getLaporan', { tahun: p.y, bulan: x.m, jenis: JNS_ASLI, kunci: KUNCI_ASLI[x.kind] }); download(unb64(g.data), g.nama); } catch (e) { info('bad', esc(e.message)); }
+    b.disabled = false; b.textContent = 'Unduh'; });
+  el.querySelectorAll('[data-pilih]').forEach(b => b.onclick = () => { const x = baris[Number(b.dataset.pilih)], i = document.createElement('input'); i.type = 'file'; i.accept = '.xlsx';
+    i.onchange = async () => { const f = i.files[0]; if (!f) return; info('info', '⏳ Memeriksa dan menyimpan ' + esc(f.name) + '…');
+      try { const buf = await readBuf(f), c = await cekTarikan(buf, x.kind, p.y, [x.m]); await simpanAsli(x.kind, f.name, buf, p.y, x.m); if (ke !== muatKe) return; await gambarGajiAsli(); gambarBagi(); $('#gajiAsliInfo').innerHTML = msg('ok', `✓ ${esc(f.name)} tersimpan (${fmt(c.n)} pegawai ${x.kind}).`); }
+      catch (e) { info('bad', '<b>Tidak disimpan.</b> ' + esc(e.message)); } };
+    i.click(); });
+}
+// ---------- Bagikan ke akun BPJS (keputusan Vard 27 Des 2026: hanya setelah admin klik Bagikan) ----------
+let LAP5 = null, bagiKe = 0; // LAP5 = laporan BPJS periode yang sedang tampil
+async function gambarBagi() {
+  const p = per(), ke = ++bagiKe, el = $('#bagiIsi'), j = jnsSimpan(p); let d; const asli = {};
+  try { d = await api('listBagi'); for (const m of p.ms) asli[m] = await daftarAsli(p.y, m); }
+  catch (e) { if (ke === bagiKe) el.innerHTML = msg('warn', /AKSI_TIDAK_DIKENAL/.test(e.message) ? 'Code.gs belum versi 2.3. Deploy versi baru dulu supaya bisa membagikan ke BPJS.' : esc(e.message)); return; }
+  if (ke !== bagiKe) return;
+  const b = d.rows.find(x => x.tahun === p.y && x.bulan === p.m && x.jenis === j), L = LAP5 && LAP5.ke === muatKe ? LAP5 : null, sudah = k => b && b.files.find(f => f.kunci === k);
+  const wk = t => { const m = /^(\d\d)-(\d\d)-(\d{4}) (\d\d):(\d\d)/.exec(t || ''); return m ? +(m[3] + m[2] + m[1] + m[4] + m[5]) : 0; };
+  const baris = [{ k: 'LAPORAN', label: 'Laporan BPJS TPP ' + p.M, nama: L && L.name, s: sudah('LAPORAN'), beda: b && L && (b.n !== L.n || b.bpjs !== L.bpjs) }];
+  for (const m of p.ms) for (const kind of ['PNS', 'P3K']) { const f = asli[m].find(x => x.kunci === KUNCI_ASLI[kind]), k = kind + ('0' + m).slice(-2), s = sudah(k);
+    baris.push({ k, label: `Gaji ${kind} ${namaBln(m)}`, nama: f && f.nama, s, beda: s && f && wk(f.waktu) > wk(s.waktu) }); }
+  el.innerHTML = '<div class="tblwrap"><table><thead><tr><th></th><th>File</th><th>Nama file</th><th>Dibagikan</th><th>Diunduh BPJS</th></tr></thead><tbody>' + baris.map(x =>
+      `<tr><td><input type="checkbox" class="bagiPilih" value="${x.k}" ${x.nama || x.s ? '' : 'disabled'} ${x.nama && (!x.s || x.beda) ? 'checked' : ''}></td><td><b>${x.label}</b></td><td>${x.nama ? esc(x.nama) : '<span style="color:var(--mute)">belum ada</span>'}</td>` +
+      `<td>${x.s ? '✓ ' + esc(x.s.waktu) + (x.beda ? '<br><b style="color:var(--warn)">file sekarang berbeda, bagikan ulang</b>' : '') : 'belum'}</td><td>${x.s ? esc(x.s.unduh || 'belum') : '–'}</td></tr>`).join('') + '</tbody></table></div>'
+    + ((d.akun || []).length ? '' : msg('warn', 'Akun BPJS belum ada. Buat di menu <b>Pengguna & SKPD</b>, pilih Peran <b>BPJS Kesehatan</b>.'))
+    + `<div class="row" style="margin:12px 0;align-items:flex-end"><label style="flex:1;min-width:260px">Email BPJS untuk pemberitahuan (boleh kosong; lebih dari satu pisahkan koma)<br><input id="bagiEmail" type="text" style="width:100%;padding:9px;box-sizing:border-box" placeholder="belum ada email"></label>`
+    + `<button class="btn" id="bagiOn">Bagikan yang dicentang</button>${b ? '<button class="btn sec" id="bagiOff">Tarik kembali yang dicentang</button>' : ''}</div>`;
+  $('#bagiEmail').value = d.email;
+  const info = (c, t) => { $('#bagiInfo').innerHTML = msg(c, t); }, pilih = () => [...el.querySelectorAll('.bagiPilih:checked')].map(x => baris.find(y => y.k === x.value));
+  const kirim = async (on, x) => { [$('#bagiOn'), $('#bagiOff')].filter(Boolean).forEach(t => { t.disabled = true; }); info('info', '⏳ Sedang diproses…');
+    let c, t; try {
+      if (on && x.files.includes('LAPORAN')) await api('simpanLaporan', { tahun: p.y, bulan: p.m, jenis: j + 'BPJS', kunci: 'DATA', nama: L.name, data: b64(L.buffer) }); // yang dibagikan = yang tampil di layar
+      const h = await api('bagiBpjs', Object.assign({ tahun: p.y, bulan: p.m, jenis: j, on }, x));
+      c = h.emailGagal ? 'warn' : 'ok'; t = !on ? `✓ ${h.jumlah} file ditarik. BPJS tidak bisa melihatnya lagi.` : `✓ ${h.jumlah} file dibagikan ke akun BPJS. ` + (h.emailGagal ? '<b>Email gagal dikirim:</b> ' + esc(h.emailGagal) : h.email ? `Email pemberitahuan terkirim ke ${h.email} alamat.` : 'Tanpa email, karena alamatnya kosong.');
+    } catch (e) { c = 'bad'; t = esc(e.message); }
+    if (ke !== bagiKe) return; await gambarBagi(); info(c, t); };
+  $('#bagiOn').onclick = () => { const s = pilih(), email = $('#bagiEmail').value.trim(), salah = email.split(/[,;\s]+/).filter(a => a && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a)), lap = s.some(x => x.k === 'LAPORAN');
+    if (!s.length) return info('bad', 'Centang dulu file yang mau dibagikan.');
+    if (s.some(x => !x.nama)) return info('bad', esc(s.filter(x => !x.nama).map(x => x.label).join(', ')) + ' belum ada, jadi belum bisa dibagikan.');
+    if (salah.length) return info('bad', 'Alamat email tidak sah: ' + esc(salah.join(', ')));
+    if (!confirm((lap && L.salah.length ? `PERHATIAN: ${L.salah.length} pegawai NIP/namanya bermasalah:\n${L.salah.slice(0, 8).map(x => '- ' + x.nama).join('\n')}\n\n` : '') + `Bagikan ke BPJS?\n${s.map(x => '- ' + x.label).join('\n')}\n` + (lap ? `\nLaporan: ${fmt(L.n)} pegawai, BPJS Rp${fmt(L.bpjs)}\n` : '') + (email ? '\nEmail pemberitahuan ke: ' + email : '\nTanpa email pemberitahuan.'))) return;
+    kirim(true, Object.assign({ email, files: s.map(x => x.k) }, lap ? { ringkas: { n: L.n, bpjs: L.bpjs } } : {})); };
+  if (b) $('#bagiOff').onclick = () => { const s = pilih().filter(x => x.s), u = s.filter(x => x.s.unduh).length;
+    if (!s.length) return info('bad', 'Centang dulu file yang sudah dibagikan dan mau ditarik.');
+    if (confirm(`Tarik kembali?\n${s.map(x => '- ' + x.label).join('\n')}` + (u ? `\n\n${u} file sudah pernah diunduh BPJS, jadi beri tahu mereka juga.` : ''))) kirim(false, { files: s.map(x => x.k) }); };
+}
+// Hasil tahap yang sudah tersimpan untuk periode ini dipakai lagi, supaya tidak mulai dari awal setelah membuka menu lain (permintaan Vard 27 Des 2026).
+async function lanjutkan(ke) {
+  const p = per(); let ada;
+  try { ada = new Map(((await api('listLaporan', { tahun: p.y, bulan: p.m, jenis: jnsSimpan(p) })).files || []).map(x => [x.kunci, x])); } catch (e) { return; }
+  if (ke !== muatKe || !ada.size || Object.keys(done).length) return;
+  const wk = k => { const m = /^(\d\d)-(\d\d)-(\d{4}) (\d\d):(\d\d)/.exec((ada.get(k) || {}).waktu || ''); return m ? +(m[3] + m[2] + m[1] + m[4] + m[5]) : 0; };
+  let batas = 0; // hasil tahap yang lebih lama daripada tahap sebelumnya = usang, tidak dipakai
+  for (const [n, isi] of [[1, [['GAB', 'gab']]], [2, [['DATA', 'data']]], [3, [['PNSGAJI', 'pnsCocok'], ['P3KGAJI', 'p3kCocok']]], [4, [['FMTPNS'], ['FMTP3K']]]]) {
+    if (!isi.every(([k]) => ada.has(k) && wk(k) >= batas)) break;
+    batas = Math.max(...isi.map(([k]) => wk(k))); done[n] = true;
+    isi.forEach(([k, key]) => { if (key && !(files[key] || []).length) { carried[key] = { name: ada.get(k).nama, kunci: k, asal: 'tersimpan ' + ada.get(k).waktu }; showFiles(key); } });
+    $('#out' + n).innerHTML = msg('ok', `Tahap ${n} sudah selesai dan tersimpan (${esc(ada.get(isi[0][0]).waktu)}). Filenya ada di <b>Arsip laporan</b> di atas. Klik tombol di atas hanya kalau ingin mengulang.`);
+  }
+  if (!done[1]) return;
+  if (curStep === 1) go(Math.min(4, [1, 2, 3, 4].filter(n => done[n]).length + 1)); else drawTabs(curStep);
+}
 async function muatBulanLalu() {
+  if (MODE_BPJS) { muatKe++; LAP5 = null; $('#bagiInfo').innerHTML = ''; gambarBagi(); gambarGajiAsli(); busy(5, cekPusat).then(gambarBagi); return; } // menu BPJS: langsung buat laporannya, tidak perlu file bulan lalu
   const p = per(), q = prevPer(p), j = $('#jns').value, ke = ++muatKe, nb = T.MONTHS[q.m - 1].toLowerCase(), info = $('#muatInfo');
   const tulis = (t, warna) => { if (ke === muatKe && info) { info.textContent = t; info.style.color = warna || 'var(--mute)'; } };
   for (const k of Object.keys(KUNCI_PREV)) { if (carried[k] && carried[k].otomatis) { delete carried[k]; showFiles(k); } }
+  lanjutkan(ke); isiTarikan(ke);
   tulis('⏳ Mencari hasil ' + nb + ' ' + q.y + ' di SIPATUH…');
   let daftar = [];
   try { daftar = (await api('listLaporan', { tahun: q.y, bulan: q.m, jenis: j })).files || []; }
@@ -488,16 +614,7 @@ async function run2() {
     if (beda.length) h += msg('bad', `<b>${beda.length} SKPD belum cocok dengan SP2D:</b> ${beda.map(x => esc(x.skpd)).join(', ')}. Lihat tabel di bawah.`);
   }
   if (r.unmatchedSp2d.length) h += msg('warn', `<b>${r.unmatchedSp2d.length} SP2D TPP tidak dikenali SKPD-nya</b>, tidak ikut dihitung:<ul style="margin:4px 0 0;padding-left:18px">` + r.unmatchedSp2d.map(x => `<li>${esc(x.nomor)}: ${esc(x.ket)} (Rp${fmt(x.bruto)})</li>`).join('') + '</ul>');
-  const gj = await ambilGajiCek(p.y, p.m);
-  const bp = await T.buildBpjs(gab, p.m, p.y, r.xxx.map(x => x.skpd), gj.map, gj.bulan, p.ms.length), nameB = `LAPORAN BPJS TPP ${p.M} ${p.y} (CEK).xlsx`;
-  const bpK = await T.buildBpjs(gab, p.m, p.y, r.xxx.map(x => x.skpd), gj.map, gj.bulan, p.ms.length, true), nameK = `LAPORAN BPJS TPP ${p.M} ${p.y}.xlsx`;
-  h += `<div class="row" style="margin:12px 0">${dlBtn('dl2', 'Unduh ' + name)}${dlBtn('dl2b', 'Unduh ' + nameB + ' — untuk pengecekan')}${dlBtn('dl2k', 'Unduh ' + nameK + ' — untuk dikirim ke BPJS')}<button class="btn sec" id="next2">Lanjut ke tahap 3 →</button></div>`;
-  const br = bp.report, merahB = br.masalah.filter(x => x.merah);
-  h += `<h3>Laporan BPJS</h3>` + tiles([['Pegawai', fmt(br.total.n)], ['Bruto untuk BPJS', fmt(br.total.dasar)], ['BPJS', fmt(br.total.bpjs)], ['MERAH (harus dibetulkan)', fmt(br.merah)], ['Oranye (info)', fmt(br.oranye)]]);
-  h += !gj.map ? msg('warn', 'Data gaji SIPATUH tidak terbaca, jadi NIP belum bisa dicek ke data gaji. Unggah gaji induk dulu.')
-    : br.merah ? msg('bad', `<b>JANGAN kirim file BPJS dulu: ${br.merah} pegawai MERAH.</b> NIP/nama/BPJS-nya salah dan bisa membuat BPJS pegawai nonaktif. Daftar ada di bawah dan di sheet PERLU DICEK. Betulkan file SKPD-nya, ulangi tahap 1 dan 2.`)
-    : msg('ok', `Semua ${fmt(br.total.n)} pegawai lolos cek (NIP 18 angka, tidak ganda, ada di data gaji ${esc(T.MONTHS[gj.bulan - 1] || '')}/bulan sebelumnya, nama sesuai SIMGAJI, BPJS tidak kurang dari 1%).`);
-  if (br.masalah.length) h += det(`Pegawai yang perlu dicek di file BPJS (${br.merah} merah, ${br.oranye} oranye)`, tabelMasalah(br.masalah.slice().sort((x, y) => y.merah - x.merah).slice(0, 300)) + (br.masalah.length > 300 ? '<p class="hint">… selebihnya di sheet PERLU DICEK.</p>' : ''), br.merah > 0);
+  h += `<div class="row" style="margin:12px 0">${dlBtn('dl2', 'Unduh ' + name)}<button class="btn sec" id="next2">Lanjut ke tahap 3 →</button></div>`;
   const ck = (x, i) => !Array.isArray(x.cek) ? tag(x.cek, 'warn') : okTag(x.cek[i]);
   h += det('Rekap SKPD dibanding SP2D SIPD (sheet CEK SP2D SIPD)', table([{ h: 'SKPD', k: 'skpd' }, { h: 'Bruto rekap', k: 'bruto', n: 1 }, { h: 'Bruto SIPD', k: 'sBruto', n: 1 }, { h: 'Cek', raw: 1, f: x => ck(x, 0) },
     { h: 'Potongan rekap', k: 'pot', n: 1 }, { h: 'Potongan SIPD', k: 'sPot', n: 1 }, { h: 'Cek', raw: 1, f: x => ck(x, 1) }, { h: 'Dibayar rekap', k: 'bayar', n: 1 }, { h: 'Neto SIPD', k: 'sNeto', n: 1 }, { h: 'Cek', raw: 1, f: x => ck(x, 2) }], rows), true);
@@ -506,10 +623,8 @@ async function run2() {
   h += '<div class="simpan-info"></div>';
   $('#out2').innerHTML = h;
   $('#dl2').onclick = () => download(res.buffer, name);
-  $('#dl2b').onclick = () => { if (br.merah && !confirm(br.merah + ' pegawai MERAH di file BPJS (NIP/nama/BPJS salah). Data BPJS yang salah bisa membuat BPJS pegawai nonaktif.\n\nTetap unduh?')) return; download(bp.buffer, nameB); };
-  $('#dl2k').onclick = () => { if (br.merah && !confirm(br.merah + ' pegawai MERAH belum dibetulkan (lihat file CEK). Data BPJS yang salah bisa membuat BPJS pegawai nonaktif.\n\nTetap unduh file untuk BPJS?')) return; download(bpK.buffer, nameK); };
   $('#next2').onclick = () => go(3);
-  carry('data', name, res.buffer); simpanHasil('DATA', name, res.buffer); simpanHasil('DATA', nameB, bp.buffer, null, 'BPJSCEK'); simpanHasil('DATA', nameK, bpK.buffer, null, 'BPJS');
+  carry('data', name, res.buffer); simpanHasil('DATA', name, res.buffer);
   finish(2);
 }
 $('#run2').onclick = () => busy(2, run2);
@@ -523,9 +638,10 @@ async function run3() {
   if (!jobs.length) throw new Error('Pilih file PNS GAJI bulan lalu + tarikan SIPD PNS, dan/atau file P3K.');
   for (const [k, a, b] of jobs) {
     const tpl = await getOne(a, `${k} GAJI bulan lalu`), sipd = await getOne(b, `Tarikan gaji SIPD ${k}`);
+    await cekTarikan(sipd.buffer, k, p.y, p.ms);
     const res = await T.buildPencocokan(tpl.buffer, sipd.buffer, M[k], k);
     const r = res.report, name = `${k} GAJI ${p.M} ${p.y}.xlsx`;
-    out.push({ k, name, res });
+    out.push({ k, name, res, asli: (files[b] || []).length ? sipd : null });
     const c = r.check;
     h += `<h3>${kindTag(k)} Pencocokan ${k}</h3>`;
     h += tiles([['Pegawai di SIPD', fmt(r.count.sipd)], ['Baris di rekap TPP', fmt(r.count.tpp)], ['NIP diperbaiki', fmt(r.fixed.length)], ['Double job', fmt(r.double.filter(x => x.real).length)], ['Tidak ada di SIPD', fmt(r.notFound.length)], ['Di SIPD tanpa TPP', fmt(r.tanpa.length)]]);
@@ -543,6 +659,8 @@ async function run3() {
   h += '<div class="simpan-info"></div>';
   $('#out3').innerHTML = h;
   for (const o of out) { $('#dl3' + o.k).onclick = () => download(o.res.buffer, o.name); carry(o.k === 'PNS' ? 'pnsCocok' : 'p3kCocok', o.name, o.res.buffer); simpanHasil(o.k === 'PNS' ? 'PNSGAJI' : 'P3KGAJI', o.name, o.res.buffer); }
+  for (const o of out) if (o.asli) { const x = await T.infoTarikan(o.asli.buffer); // file asli disimpan untuk menu BPJS
+    simpanAsli(o.k, o.asli.name, o.asli.buffer, p.y, (x && x.bulan) || p.m).catch(e => { $('#out3').insertAdjacentHTML('afterbegin', msg('warn', `File gaji ${o.k} belum tersimpan untuk menu BPJS: ${esc(e.message)}`)); }); }
   $('#next3').onclick = () => go(4);
   finish(3);
 }
@@ -584,14 +702,71 @@ async function run4() {
     : masalah.length ? msg('bad', `<b>JANGAN kirim ke kementerian dulu: ${masalah.length} baris MERAH.</b> Betulkan dulu (biasanya di file SKPD), lalu ulangi tahap 1–4.`) + tabelMasalah(masalah)
     : msg('ok', `Cek per pegawai lolos: semua NIP 18 angka, tidak ganda, ada di data gaji ${esc(T.MONTHS[gj.bulan - 1] || '')}/bulan sebelumnya dengan jenis ASN yang sesuai, dan angka pajak masuk akal.`);
   h = '<h3>Cek sebelum dikirim ke kementerian</h3>' + cekHtml + h;
-  h += '<div class="simpan-info"></div>';
+  h += '<div class="simpan-info"></div>' + msg('info', 'Laporan untuk BPJS otomatis tersedia di menu <b>BPJS</b>, bagian <b>Laporan TPP untuk BPJS</b>, dari data yang sama dengan laporan ini.');
   $('#out4').innerHTML = h;
   for (const o of out) { $('#dl4' + o.k).onclick = () => { if (masalah.length && !confirm(masalah.length + ' baris MERAH (NIP/angka salah). Laporan ke kementerian tidak boleh salah.\n\nTetap unduh?')) return; download(o.res.buffer, o.name); }; simpanHasil(o.k === 'PNS' ? 'FMTPNS' : 'FMTP3K', o.name, o.res.buffer); }
   finish(4);
 }
 $('#run4').onclick = () => busy(4, run4);
 
-go(1);
+// ---------- Laporan BPJS, paling akhir (permintaan Vard 27 Des 2026) ----------
+// Bahan dari tahap 2-3 yang baru dikerjakan; kalau halaman sudah ditutup, diambil dari arsip periode yang sama.
+async function bahanBpjs(key, kunci, label, tahap) {
+  if ((files[key] || []).length || carried[key]) return getOne(key, label);
+  const p = per();
+  try { const j = await api('getLaporan', { tahun: p.y, bulan: p.m, jenis: jnsSimpan(p), kunci }); return { name: j.nama, buffer: unb64(j.data) }; }
+  catch (e) { if (/Sesi login/.test(e.message)) throw e; throw new Error(`${label} ${p.M} ${p.y} belum ada. Kerjakan dulu tahap ${tahap} di menu Laporan TPP.`); }
+}
+async function run5() {
+  const ke = muatKe;
+  const p = per(), gj = await ambilGajiCek(p.y, p.m);
+  const d = await bahanBpjs('data', 'DATA', 'Data TPP', 2), gp = await bahanBpjs('pnsCocok', 'PNSGAJI', 'Pencocokan gaji PNS', 3), g3 = await bahanBpjs('p3kCocok', 'P3KGAJI', 'Pencocokan gaji P3K', 3);
+  const wb = await T.loadWb(d.buffer), M = T.readDataTppMasters(wb), urut = T.urutanSkpd(wb), gab = {}, betul = [];
+  for (const [k, f] of [['PNS', gp], ['P3K', g3]]) {
+    const { nama, tpp } = await T.readSipdNama(f.buffer, k); if (!nama.size) throw new Error(`Sheet daftar NIP SIPD tidak ditemukan di file ${f.name}. Ulangi tahap 3.`);
+    const jml = c => M[k].reduce((a, x) => a + x[c], 0);
+    if (tpp && (tpp.n !== M[k].length || ['bruto', 'bpjs', 'pph'].some(c => tpp[c] !== jml(c)))) throw new Error(`Data TPP ${k} sudah berubah sesudah pencocokan (Data TPP ${fmt(M[k].length)} pegawai Rp${fmt(jml('bruto'))}, waktu pencocokan ${fmt(tpp.n)} pegawai Rp${fmt(tpp.bruto)}). Ulangi tahap 3 dan 4 di menu Laporan TPP supaya sama dengan laporan ke pusat.`);
+    const x = T.barisBpjs(M[k], nama, gj.map); gab[k] = x.rows; x.fixed.forEach(y => betul.push(Object.assign({ asn: k }, y)));
+  }
+  const nameB = `LAPORAN BPJS TPP ${p.M} ${p.y} (CEK).xlsx`, nameK = `LAPORAN BPJS TPP ${p.M} ${p.y}.xlsx`;
+  const bp = await T.buildBpjs(gab, p.m, p.y, urut, gj.map, gj.bulan, p.ms.length), bpK = await T.buildBpjs(gab, p.m, p.y, urut, gj.map, gj.bulan, p.ms.length, true);
+  const br = bp.report, nipSalah = br.masalah.filter(x => x.merah && !x.potong), kurang = br.masalah.filter(x => x.potong), oranye = br.masalah.filter(x => !x.merah);
+  let h = `<p class="hint">Bahan: ${[d, gp, g3].map(x => esc(x.name)).join(', ')}.</p>`;
+  h += tiles([['Pegawai', fmt(br.total.n)], ['Bruto untuk BPJS', fmt(br.total.dasar)], ['BPJS', fmt(br.total.bpjs)], ['NIP dibetulkan sesuai SIPD', fmt(betul.length)], ['NIP/nama bermasalah', fmt(nipSalah.length)], ['BPJS kurang dipotong', fmt(kurang.length)], ['Oranye (info)', fmt(oranye.length)]]);
+  h += !gj.map ? msg('warn', 'Data gaji SIPATUH tidak terbaca, jadi NIP belum bisa dicek ke data gaji. Unggah gaji induk dulu.')
+    : nipSalah.length ? msg('bad', `<b>JANGAN kirim file BPJS dulu: ${nipSalah.length} pegawai NIP/namanya bermasalah.</b> NIP yang salah bisa membuat BPJS pegawai nonaktif. Pastikan ke SKPD, betulkan, lalu ulangi Laporan TPP dari tahap 1.`)
+    : msg('ok', `NIP semua ${fmt(br.total.n)} pegawai lolos cek: 18 angka, ada di data gaji ${esc(T.MONTHS[gj.bulan - 1] || '')}/bulan sebelumnya, dan nama sesuai SIMGAJI.`);
+  if (kurang.length) h += msg('warn', `<b>${kurang.length} pegawai BPJS-nya kurang dipotong SKPD.</b> NIP-nya tidak bermasalah. Laporan memakai angka yang benar-benar dipotong; SKPD-nya perlu ditegur.`);
+  h += `<div class="row" style="margin:12px 0">${dlBtn('dl5b', 'Unduh ' + nameB + ' — untuk pengecekan')}${dlBtn('dl5k', 'Unduh ' + nameK + ' — untuk dikirim ke BPJS')}</div>`;
+  if (nipSalah.length) h += det(`NIP/nama bermasalah (${nipSalah.length})`, tabelMasalah(nipSalah), true);
+  if (kurang.length) h += det(`BPJS kurang dipotong (${kurang.length})`, tabelMasalah(kurang), true);
+  if (betul.length) h += det(`NIP yang dibetulkan sesuai SIPD (${betul.length})`, table([{ h: 'ASN', k: 'asn' }, { h: 'SKPD', k: 'skpd' }, { h: 'Nama', k: 'nama' }, { h: 'NIP di file SKPD', k: 'lama' }, { h: 'NIP di laporan BPJS', k: 'baru' }, { h: 'Cara cocok', k: 'how' }], betul));
+  if (oranye.length) h += det(`Oranye, info saja (${oranye.length})`, tabelMasalah(oranye.slice(0, 300)) + (oranye.length > 300 ? '<p class="hint">… selebihnya di sheet PERLU DICEK.</p>' : ''));
+  h += '<div class="simpan-info"></div>';
+  if (ke !== muatKe) return; // periode sudah diganti
+  $('#out5').innerHTML = h; LAP5 = { ke, name: nameK, buffer: bpK.buffer, n: br.total.n, bpjs: br.total.bpjs, salah: nipSalah };
+  $('#dl5b').onclick = () => download(bp.buffer, nameB);
+  $('#dl5k').onclick = () => { if (nipSalah.length && !confirm(nipSalah.length + ' pegawai NIP/namanya bermasalah (lihat file CEK). Data BPJS yang salah bisa membuat BPJS pegawai nonaktif.\n\nTetap unduh file untuk BPJS?')) return; download(bpK.buffer, nameK); };
+  simpanHasil('DATA', nameB, bp.buffer, null, 'BPJSCEK'); simpanHasil('DATA', nameK, bpK.buffer, null, 'BPJS');
+  finish(5);
+}
+$('#run5').onclick = () => { LAP5 = null; busy(5, cekPusat).then(gambarBagi); };
+// Laporan BPJS baru dibuat bila laporan ke pusat (tahap 4, PNS dan P3K) periode itu sudah ada; dibuat otomatis saat menu BPJS dibuka.
+async function cekPusat() {
+  const p = per(), ke = muatKe, j = jnsSimpan(p);
+  const ada = ((await api('listLaporan', { tahun: p.y, bulan: p.m, jenis: j })).files || []).map(x => x.kunci);
+  if (ke !== muatKe) return;
+  const kurang = [['FMTPNS', 'PNS'], ['FMTP3K', 'P3K']].filter(x => !ada.includes(x[0])).map(x => x[1]);
+  if (kurang.length) { $('#out5').innerHTML = msg('info', `Laporan ke pusat <b>${p.M} ${p.y}</b> belum selesai (format upload ${kurang.join(' dan ')} belum dibuat). Selesaikan tahap 1–4 di menu <b>Laporan TPP</b>, lalu laporan BPJS muncul sendiri di sini.`); return; }
+  await run5();
+}
+
+if (MODE_BPJS) {
+  document.title = 'Laporan TPP untuk BPJS'; document.querySelector('header h1').textContent = 'Laporan TPP untuk BPJS'; document.querySelector('footer').textContent = 'File tersimpan otomatis dan bisa diunduh lagi dari Arsip di atas.';
+  $('#gajiAsli').classList.remove('hide'); $('#bagi').classList.remove('hide');
+  $('#arsipBox summary').textContent = 'Arsip laporan BPJS — unduh file yang sudah pernah dibuat';
+}
+go(MODE_BPJS ? 5 : 1);
 })();
 </script>
 </body>

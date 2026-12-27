@@ -63,6 +63,11 @@
   .grid12 td, .grid12 th { text-align:center; }
   .ok { color:var(--hijau); font-weight:700; }
   .tidak { color:#a9b8b2; }
+  .bpjsTab { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:18px; }
+  .bpjsTab button { text-align:left; background:#fff; color:#334155; border:1px solid #dfe7e3; border-radius:12px; padding:14px 18px; box-shadow:none; height:auto; }
+  .bpjsTab button b { display:block; font-size:15px; } .bpjsTab button span { display:block; margin-top:3px; font-size:12.5px; font-weight:400; color:#64748b; }
+  .bpjsTab button.aktif { border-color:#1f4f42; border-top:3px solid #e3b52b; } .bpjsTab button.aktif b { color:#1f4f42; }
+  @media (max-width:640px) { .bpjsTab { grid-template-columns:1fr; } }
   .buruk { color:#b3261e; font-weight:700; } .waspada { color:#9a6700; font-weight:700; } a.b4Rinci { color:var(--utama); }
   .sembunyi { display:none !important; }
   .muat { position:fixed; inset:0; background:rgba(15,40,34,.55); display:flex; align-items:center; justify-content:center; z-index:9; }
@@ -389,6 +394,6 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="config.js"></script>
 <script src="hitung.js"></script>
-<script src="app.js?v=2.5"></script>
+<script src="app.js?v=2.7"></script>
 </body>
 </html>

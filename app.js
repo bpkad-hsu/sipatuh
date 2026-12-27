@@ -12,6 +12,7 @@
   var JENIS_TPP = [['TPP','TPP Bulanan'],['TPP13','TPP ke-13'],['THRTPP','THR TPP'],['RAPELTPP','Rapel TPP']];
   var $ = function (id) { return document.getElementById(id); };
   var isAdmin = function () { return S.user && S.user.ROLE === 'ADMIN'; };
+  var isBpjs = function () { return S.user && S.user.ROLE === 'BPJS'; }; // akun BPJS Kesehatan: hanya unduh file yang dibagikan admin
   var isAnggaran = function () { return S.user && S.user.ROLE === 'ANGGARAN'; }; // akun …_anggaran: hanya Beranda & Anggaran Gaji
 
   /* ---------- alat bantu ---------- */
@@ -289,21 +290,23 @@
     if (S.user.WAJIB_GANTI) { $('vGanti').classList.remove('sembunyi'); return; }
     $('vUtama').classList.remove('sembunyi');
     $('hUser').textContent = rapi(S.user.NAMA_SKPD); $('hInisial').textContent = String(S.user.NAMA_SKPD || '?').replace(/[^A-Z0-9 ]/gi, '').split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase();
-    $('hPeran').textContent = (isAnggaran() ? '' : (isAdmin() ? 'Administrator' : 'Operator SKPD') + ' · ') + S.user.USERNAME;
+    $('hPeran').textContent = (isAnggaran() || isBpjs() ? '' : (isAdmin() ? 'Administrator' : 'Operator SKPD') + ' · ') + S.user.USERNAME;
     var menu = isAdmin()
       ? [['PEKERJAAN', [['dasbor','Dasbor'],['gaji','Gaji'],['tpp','Hitung TPP'],['rampung','Estimasi & Rampung'],['anggaran','Anggaran Gaji']]],
          ['DATA', [['pegawai','Pegawai'],['unduh','Unduh']]],
-         ['ADMIN', [['laporan','Laporan TPP'],['bpjs4','BPJS 4%'],['atur','Pengaturan'],['admin','Pengguna & SKPD']]]]
+         ['ADMIN', [['laporan','Laporan TPP'],['bpjs4','BPJS'],['atur','Pengaturan'],['admin','Pengguna & SKPD']]]]
+      : isBpjs() ? [['MENU BPJS', [['bagi','Data untuk BPJS']]]]
       : isAnggaran() ? [['MENU ANGGARAN', [['dasbor','Beranda'],['anggaran','Anggaran Gaji']]]]
       : [['MENU SKPD', [['dasbor','Beranda'],['gaji','Gaji'],['tpp','TPP Bulanan']]]]; // Anggaran Gaji lewat akun …_anggaran; menu lain khusus BPKAD
     var judul = {};
     $('tab').innerHTML = menu.map(function (g) { return '<div class="m-grup">' + g[0] + '</div>' + g[1].map(function (t) { judul[t[0]] = t[1];
       return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'aktif' : '') + '">' + ikon(t[0], 'm-ikon') + t[1] + '</button>'; }).join(''); }).join('');
     $('tab').querySelectorAll('button').forEach(function (b) { b.onclick = function () { S.tab = b.dataset.t; document.body.classList.remove('menu-buka'); tampil(); }; });
-    if (!judul[S.tab]) S.tab = 'dasbor';
+    if (!judul[S.tab]) { S.tab = isBpjs() ? 'bagi' : 'dasbor'; if (isBpjs()) return tampil(); }
+    $('tahun').parentNode.style.display = isBpjs() ? 'none' : '';
     $('judulHal').textContent = judul[S.tab]; $('aksiHal').innerHTML = '';
     tampilPemberitahuan();
-    ({ dasbor:vDasbor, gaji:vGaji, tpp:vTpp, rampung:vRampung, pegawai:vPegawai, unduh:vUnduh, admin:vAdmin, laporan:vLaporan, bpjs4:vBpjs4, atur:vAtur, anggaran:vAnggaran })[S.tab]();
+    ({ dasbor:vDasbor, gaji:vGaji, tpp:vTpp, rampung:vRampung, pegawai:vPegawai, unduh:vUnduh, admin:vAdmin, laporan:vLaporan, bpjs4:vBpjs, atur:vAtur, anggaran:vAnggaran, bagi:vBagi })[S.tab]();
   }
 
   /* ---------- DASBOR ---------- */
@@ -325,8 +328,9 @@
     awas:'<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5h.01"/>',
     segar:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>'
   };
+  IKON.bagi = IKON.unduh;
   function ikon(n, k) { return '<svg viewBox="0 0 24 24" class="' + (k || 'ik') + '" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (IKON[n] || '') + '</svg>'; }
-  var SINGKAT = ['DPRD','SDM','RSUD','BPBD','DPMPTSP','DPPKB','BPKAD','SKPD','TPP','HSU','PB','PK','SATPOLPP&PK','P3K','PNS','SD','SMP','TK','SDN'];
+  var SINGKAT = ['BPJS','DPRD','SDM','RSUD','BPBD','DPMPTSP','DPPKB','BPKAD','SKPD','TPP','HSU','PB','PK','SATPOLPP&PK','P3K','PNS','SD','SMP','TK','SDN'];
   function rapi(s) { if (!/\s/.test(String(s || '').trim())) return String(s || '').trim(); // singkatan satu kata (DISDIK, DP3A) tetap huruf besar
     return String(s || '').toLowerCase().replace(/[^\s,.()\-]+/g, function (w) { var U = w.toUpperCase(); if (SINGKAT.indexOf(U) >= 0) return U; if (['dan','di','ke'].indexOf(w) >= 0) return w; return w.charAt(0).toUpperCase() + w.slice(1); }).replace(/^./, function (c) { return c.toUpperCase(); }); }
   function rpR(n) { n = Number(n) || 0; var a = Math.abs(n), f = function (x, d) { return x.toLocaleString('id-ID', { maximumFractionDigits:d }); };
@@ -1022,7 +1026,7 @@
   function tampilPemberitahuan() {
     var kotak = $('pbKotak');
     if (!kotak) { kotak = document.createElement('div'); kotak.id = 'pbKotak'; $('isi').parentNode.insertBefore(kotak, $('isi')); }
-    if (isAdmin() || isAnggaran()) { kotak.innerHTML = ''; return; }
+    if (isAdmin() || isAnggaran() || isBpjs()) { kotak.innerHTML = ''; return; }
     var tutup = []; try { tutup = JSON.parse(localStorage.getItem('sipatuh_pb_' + S.user.USERNAME) || '[]'); } catch (e) {}
     var gambar = function () {
       var r = (S.pb || []).filter(function (x) { return tutup.indexOf(x[0]) < 0; });
@@ -1648,7 +1652,7 @@
   }
   function pilihTppMassal(files, lewat) {
     $('mHasil').innerHTML = '';
-    jalan('Menyiapkan…', Promise.all([muatSkrip('tpp-core.js?v=2.5', 'TPP'), api('daftarSkpd')])).then(function (x) {
+    jalan('Menyiapkan…', Promise.all([muatSkrip('tpp-core.js?v=2.7', 'TPP'), api('daftarSkpd')])).then(function (x) {
       var daftar = x[1].skpd, T = window.TPP;
       var tebak = files.map(function (f) { var l = T.labelFor(f.name.replace(/\.[^.]+$/, '')); return daftar.indexOf(l) >= 0 ? l : ''; });
       var pakai = {}; tebak.forEach(function (l) { if (l) pakai[l] = (pakai[l] || 0) + 1; });
@@ -2252,15 +2256,15 @@
   /* ---------- LAPORAN TPP (khusus BPKAD): gabungan, Data TPP, pencocokan gaji SIPD, format upload ---------- */
   function vLaporan() {
     $('aksiHal').innerHTML = '<button class="ke2 kecil" id="lapTab">Buka di tab baru</button>';
-    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.5&tahun=' + S.tahun, '_blank'); };
-    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.5&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.7&tahun=' + S.tahun, '_blank'); };
+    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.7&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
   }
 
   /* ---------- BPJS 4% (khusus BPKAD, permintaan Vard 27 Des 2026) ----------
      Tagihan iuran BPJS Kesehatan 4% bagian pemda = 4 x iuran 1% pegawai atas TPP (data TPP SIPATUH) dan gaji terusan/susulan/rapel (IWP 1% SIMGAJI).
      Gaji induk tidak dibayar dari sini. File setoran dari BPJS (pilihan) dipakai untuk cek silang.
      Status disimpan sebagai file JSON di folder laporan Drive (jenis BPJS4, kunci DATA, bulan 1) – tanpa ganti Code.gs. */
-  var URL_BPJS4 = 'bpjs4.js?v=2.5';
+  var URL_BPJS4 = 'bpjs4.js?v=2.7';
   function b64Teks(s) { return btoa(unescape(encodeURIComponent(s))); }
   function teksB64(s) { return decodeURIComponent(escape(atob(s))); }
   function muatStatusB4(t) {
@@ -2269,10 +2273,38 @@
   }
   function simpanStatusB4(t, st) { return api('simpanLaporan', { tahun:t, bulan:1, jenis:'BPJS4', kunci:'DATA', nama:'status_bpjs4_' + t + '.json', data:b64Teks(JSON.stringify(st)) }); }
 
+  /* Menu BPJS: dua bagian (permintaan Vard 27 Des 2026): Laporan TPP untuk BPJS (laporan-tpp.html?bagian=bpjs) dan Tagihan 4%. */
+  /* Akun BPJS: daftar file yang dibagikan admin, terbaru di atas. */
+  function vBagi() {
+    $('isi').innerHTML = '<div class="kartu"><h2>Data dari BPKAD Kabupaten Hulu Sungai Utara</h2><div class="info">Laporan BPJS TPP serta data gaji PNS dan P3K tiap bulan. Klik <b>Unduh</b>. File berisi data pribadi pegawai, mohon dijaga kerahasiaannya.</div><div id="bgIsi">Memuat…</div></div>';
+    api('listBagi').then(function (j) {
+      if (!j.rows.length) return pesan($('bgIsi'), 'info', 'Belum ada data yang dibagikan BPKAD.');
+      $('bgIsi').innerHTML = j.rows.map(function (p, i) {
+        return '<h3 style="margin:18px 0 6px">' + esc(p.label) + '</h3><div class="tabel"><table><thead><tr><th>Data</th><th>Nama file</th><th>Dibagikan</th><th></th></tr></thead><tbody>' +
+          p.files.map(function (f, k) { return '<tr><td><b>' + esc(f.label) + '</b></td><td>' + esc(f.nama) + '</td><td>' + esc(f.waktu) + '</td><td><button class="kecil bgUnduh" data-i="' + i + '" data-k="' + k + '">Unduh</button></td></tr>'; }).join('') + '</tbody></table></div>'; }).join('');
+      $('bgIsi').querySelectorAll('.bgUnduh').forEach(function (b) { b.onclick = function () {
+        var p = j.rows[Number(b.dataset.i)], f = p.files[Number(b.dataset.k)];
+        jalan('Mengambil ' + f.nama + '…', api('getBagi', { tahun:p.tahun, bulan:p.bulan, jenis:p.jenis, kunci:f.kunci })).then(function (h) {
+          simpanBlob(new Blob([dariBase64(h.data)], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), h.nama); }); }; });
+    }).catch(function (e) { pesan($('bgIsi'), 'galat', esc(e.message)); });
+  }
+  function vBpjs() {
+    var B = [['lap', 'Laporan TPP untuk BPJS', 'Daftar iuran 1% pegawai atas TPP, dikirim ke BPJS'], ['b4', 'Tagihan 4%', 'Iuran bagian pemda yang harus dibayar']];
+    $('isi').innerHTML = '<div class="bpjsTab">' + B.map(function (x) { return '<button type="button" data-b="' + x[0] + '"><b>' + x[1] + '</b><span>' + x[2] + '</span></button>'; }).join('') + '</div><div id="bpjsIsi"></div>';
+    function buka(k) {
+      S.bpjsBagian = k;
+      document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.classList.toggle('aktif', b.dataset.b === k); });
+      if (k === 'b4') return vBpjs4();
+      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.7&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+    }
+    document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.onclick = function () { buka(b.dataset.b); }; });
+    buka(S.bpjsBagian || 'lap');
+  }
+
   function vBpjs4() {
     var t = Number(S.tahun), ST = null, HASIL = null, B4 = null, petaSat = {};
     var NB = function (m) { return BULAN[m] ? BULAN[m].charAt(0) + BULAN[m].slice(1).toLowerCase() : ''; };
-    $('isi').innerHTML =
+    $('bpjsIsi').innerHTML =
       '<div class="kartu"><h2>Tagihan iuran BPJS Kesehatan 4% (bagian pemda) ' + t + '</h2>' +
       '<div class="info">Dihitung langsung dari data SIPATUH: <b>iuran 1% atas TPP</b> (data TPP tiap SKPD; TPP bulan N disetor bulan N+1, TPP Desember di Desember) dan <b>IWP 1% gaji terusan, susulan, rapel</b> (file SIMGAJI), lalu dikali 4. Gaji induk tidak termasuk. ' +
       'Bulan yang sudah dibayar tidak dihitung lagi. File setoran dari BPJS <b>boleh kosong</b>; kalau dipilih, tiap SKPD dicek: cocok, belum setor, atau beda nilai.</div>' +
@@ -2497,10 +2529,10 @@
   function vAdmin() {
     $('isi').innerHTML = '<div class="kartu"><h2>Tambah / ubah pengguna</h2><div class="baris">' +
       '<label>Username <input id="aUser" placeholder="mis. disdik"></label><label>Nama SKPD (sama persis dengan peta) <select id="aSkpd"></select></label>' +
-      '<label>Peran <select id="aRole"><option value="SKPD">SKPD (operator gaji/TPP)</option><option value="ANGGARAN">Anggaran Gaji saja</option><option value="ADMIN">Admin BPKAD</option></select></label>' +
+      '<label>Peran <select id="aRole"><option value="SKPD">SKPD (operator gaji/TPP)</option><option value="ANGGARAN">Anggaran Gaji saja</option><option value="BPJS">BPJS Kesehatan (hanya unduh)</option><option value="ADMIN">Admin BPKAD</option></select></label>' +
       '<label>PIN awal / reset PIN <input id="aPin" placeholder="kosongkan bila tidak diubah"></label>' +
       '<label>Aktif <select id="aAktif"><option value="1">Ya</option><option value="0">Tidak</option></select></label><button id="aSimpan">Simpan</button></div>' +
-      '<div class="info">Mengganti hak akses: klik <b>Ubah</b> di daftar pengguna, pilih Peran, lalu Simpan. Pengguna itu otomatis harus login lagi dengan hak akses baru; PIN-nya tetap. Pengguna baru & PIN yang di-reset <b>wajib ganti PIN</b> saat login berikutnya. Nama SKPD diambil dari sheet MAP_SATKER (kolom SKPD) di spreadsheet.</div></div>' +
+      '<div class="info">Mengganti hak akses: klik <b>Ubah</b> di daftar pengguna, pilih Peran, lalu Simpan. Pengguna itu otomatis harus login lagi dengan hak akses baru; PIN-nya tetap. Pengguna baru & PIN yang di-reset <b>wajib ganti PIN</b> saat login berikutnya. Nama SKPD diambil dari sheet MAP_SATKER (kolom SKPD) di spreadsheet.<br><b>Akun untuk BPJS:</b> isi Username (mis. bpjs), pilih Peran <b>BPJS Kesehatan</b>, isi PIN awal, Simpan. Akun ini hanya bisa mengunduh file yang Anda bagikan di menu BPJS.</div></div>' +
       '<div class="kartu"><h2>Akun Anggaran Gaji</h2><div class="info">Satu akun tambahan per SKPD, nama akun = akun SKPD + <b>_anggaran</b> (mis. disdik_anggaran). Akun ini hanya bisa membuka Beranda dan Anggaran Gaji SKPD-nya, sedangkan akun operator SKPD hanya Beranda, Gaji, dan TPP Bulanan. SKPD yang sudah punya dilewati.</div><div class="baris"><button id="kBuat">Buat akun anggaran untuk semua SKPD</button></div><div id="kHasil"></div></div>' +
       '<div class="kartu"><h2>Impor banyak pengguna dari Excel</h2><div class="baris"><label>File Excel pengguna <input type="file" id="iFile" accept=".xlsx,.xls,.csv"></label><button class="ke2" id="iContoh">Unduh contoh format</button></div>' +
       '<div class="info">Kolom yang dibaca: <b>USERNAME</b>, <b>SKPD</b> (atau NAMA SKPD), <b>PIN</b>, dan boleh ada <b>PERAN</b> (SKPD/ANGGARAN/ADMIN). File dibaca di komputer ini; PIN langsung dikirim ke database dan disimpan teracak, tidak ditampilkan. Username yang sudah ada akan diperbarui (PIN di-reset bila diisi).</div><div id="iHasil"></div></div>' +
@@ -2509,19 +2541,20 @@
     var muatDaftar = function () {
       api('adminUsers').then(function (j) {
         $('aDaftar').innerHTML = '<div class="tabel"><table><thead><tr><th>Username</th><th>SKPD</th><th>Peran</th><th>Aktif</th><th>Wajib ganti PIN</th><th>Login terakhir</th><th></th></tr></thead><tbody>' +
-          j.users.map(function (u) { return '<tr><td>' + esc(u.USERNAME) + '</td><td>' + esc(u.NAMA_SKPD) + '</td><td>' + esc(({ ADMIN:'Admin', SKPD:'Operator SKPD', ANGGARAN:'Anggaran Gaji' })[u.ROLE] || u.ROLE) + '</td><td>' + (u.AKTIF ? 'Ya' : 'Tidak') + '</td><td>' + (u.WAJIB_GANTI ? 'Ya' : '') + '</td><td>' + esc(u.TERAKHIR_LOGIN) + '</td><td><button class="ke2 kecil aUbah" data-u="' + esc(u.USERNAME) + '">Ubah</button></td></tr>'; }).join('') + '</tbody></table></div>';
-        $('aDaftar').insertAdjacentHTML('afterbegin', '<div class="info">' + ['ADMIN','SKPD','ANGGARAN'].map(function (r) { return ({ ADMIN:'Admin', SKPD:'Operator SKPD', ANGGARAN:'Anggaran Gaji' })[r] + ' aktif: <b>' + j.users.filter(function (u) { return u.ROLE === r && u.AKTIF; }).length + '</b>'; }).join(' · ') + '</div>');
+          j.users.map(function (u) { return '<tr><td>' + esc(u.USERNAME) + '</td><td>' + esc(u.NAMA_SKPD) + '</td><td>' + esc(({ ADMIN:'Admin', SKPD:'Operator SKPD', ANGGARAN:'Anggaran Gaji', BPJS:'BPJS Kesehatan' })[u.ROLE] || u.ROLE) + '</td><td>' + (u.AKTIF ? 'Ya' : 'Tidak') + '</td><td>' + (u.WAJIB_GANTI ? 'Ya' : '') + '</td><td>' + esc(u.TERAKHIR_LOGIN) + '</td><td><button class="ke2 kecil aUbah" data-u="' + esc(u.USERNAME) + '">Ubah</button></td></tr>'; }).join('') + '</tbody></table></div>';
+        $('aDaftar').insertAdjacentHTML('afterbegin', '<div class="info">' + ['ADMIN','SKPD','ANGGARAN','BPJS'].map(function (r) { return ({ ADMIN:'Admin', SKPD:'Operator SKPD', ANGGARAN:'Anggaran Gaji', BPJS:'BPJS Kesehatan' })[r] + ' aktif: <b>' + j.users.filter(function (u) { return u.ROLE === r && u.AKTIF; }).length + '</b>'; }).join(' · ') + '</div>');
         $('aDaftar').querySelectorAll('.aUbah').forEach(function (b) { b.onclick = function () {
           var u = j.users.filter(function (x) { return String(x.USERNAME) === b.dataset.u; })[0]; if (!u) return;
           $('aUser').value = u.USERNAME; $('aRole').value = u.ROLE; $('aAktif').value = u.AKTIF ? '1' : '0'; $('aPin').value = '';
           if (!Array.from($('aSkpd').options).some(function (o) { return o.value === u.NAMA_SKPD; })) $('aSkpd').add(new Option(u.NAMA_SKPD, u.NAMA_SKPD));
-          $('aSkpd').value = u.NAMA_SKPD; $('aRole').focus(); window.scrollTo(0, 0); }; });
+          $('aSkpd').value = u.NAMA_SKPD; $('aRole').onchange(); $('aRole').focus(); window.scrollTo(0, 0); }; });
       }).catch(function (e) { pesan($('aDaftar'), 'galat', esc(e.message)); });
     };
     api('daftarSkpd').then(function (j) { $('aSkpd').innerHTML = opsi(['BPKAD'].concat(j.skpd.filter(function (s) { return s !== 'BPKAD'; }))); });
     muatDaftar();
+    $('aRole').onchange = function () { $('aSkpd').disabled = this.value === 'BPJS'; }; // akun BPJS bukan milik SKPD
     $('aSimpan').onclick = function () {
-      var d = { USERNAME:$('aUser').value.trim().toLowerCase(), NAMA_SKPD:$('aSkpd').value, ROLE:$('aRole').value, PIN:$('aPin').value.trim(), AKTIF:$('aAktif').value === '1' };
+      var d = { USERNAME:$('aUser').value.trim().toLowerCase(), NAMA_SKPD:$('aRole').value === 'BPJS' ? 'BPJS KESEHATAN' : $('aSkpd').value, ROLE:$('aRole').value, PIN:$('aPin').value.trim(), AKTIF:$('aAktif').value === '1' };
       jalan('Menyimpan…', api('adminSaveUser', { data:d })).then(function () { alert('Tersimpan.'); $('aPin').value = ''; muatDaftar(); });
     };
     $('kBuat').onclick = function () {

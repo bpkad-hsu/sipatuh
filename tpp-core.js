@@ -421,6 +421,21 @@ function readDataTppMasters(wb) {
 }
 
 // ================= TAHAP 3: PENCOCOKAN GAJI SIPD =================
+// Mencocokkan NIP di rekap TPP dengan SIPD (SIPD dianggap benar). sipdNama: Map NIP -> nama di SIPD.
+function cocokkanNip(tpp, sipdNama) {
+  const tppNips = new Set(tpp.map(r => r.nip)), semua = [...sipdNama.keys()];
+  const match = new Map(), fixed = [], notFound = [];
+  tpp.forEach((r, i) => {
+    const nip = r.nip;
+    if (sipdNama.has(nip) && sim(sipdNama.get(nip), r.nama) >= 0.6) { match.set(i, nip); return; }
+    let how = '15 digit awal NIP sama';
+    let cand = semua.filter(k => k.slice(0, 15) === nip.slice(0, 15) && sim(sipdNama.get(k), r.nama) >= 0.6);
+    if (!cand.length) { how = 'NIP beda, dicocokkan dari nama'; cand = semua.filter(k => nn(sipdNama.get(k)) === nn(r.nama) && (!tppNips.has(k) || k === nip)); }
+    if (cand.length === 1) { match.set(i, cand[0]); fixed.push({ skpd: r.skpd, nama: norm(r.nama), lama: nip, baru: cand[0], how, perluCek: how.startsWith('NIP beda') }); }
+    else notFound.push({ skpd: r.skpd, nama: norm(r.nama), nip, bruto: r.bruto });
+  });
+  return { match, fixed, notFound };
+}
 async function buildPencocokan(templateBuf, sipdBuf, master, kind) {
   const masterName = kind === 'PNS' ? 'MASTER PNS' : 'MASTER P3K';
   const wb = await loadWb(templateBuf);
@@ -435,18 +450,8 @@ async function buildPencocokan(templateBuf, sipdBuf, master, kind) {
   for (const r of sAll.slice(1)) { const k = nipStr(r[iN]); if (k) sipd.set(k, r); }
   const sName = k => String(cv(sipd.get(k)[iNama]) || '');
   const tpp = master.map(r => Object.assign({}, r));
-  const tppNips = new Set(tpp.map(r => r.nip));
-  const rep = { fixed: [], notFound: [], double: [], tanpa: [], pensiun: [], kind };
-  const match = new Map();
-  tpp.forEach((r, i) => {
-    const nip = r.nip;
-    if (sipd.has(nip) && sim(sName(nip), r.nama) >= 0.6) { match.set(i, nip); return; }
-    let how = '15 digit awal NIP sama';
-    let cand = [...sipd.keys()].filter(k => k.slice(0, 15) === nip.slice(0, 15) && sim(sName(k), r.nama) >= 0.6);
-    if (!cand.length) { how = 'NIP beda, dicocokkan dari nama'; cand = [...sipd.keys()].filter(k => nn(sName(k)) === nn(r.nama) && (!tppNips.has(k) || k === nip)); }
-    if (cand.length === 1) { match.set(i, cand[0]); rep.fixed.push({ skpd: r.skpd, nama: norm(r.nama), lama: nip, baru: cand[0], how, perluCek: how.startsWith('NIP beda') }); }
-    else rep.notFound.push({ skpd: r.skpd, nama: norm(r.nama), nip, bruto: r.bruto });
-  });
+  const { match, fixed, notFound } = cocokkanNip(tpp, new Map([...sipd.keys()].map(k => [k, sName(k)])));
+  const rep = { fixed, notFound, double: [], tanpa: [], pensiun: [], kind };
   const agg = new Map();
   for (const [i, k] of match) { const a = agg.get(k) || { rows: [] }; a.rows.push(tpp[i]); agg.set(k, a); }
   for (const [k, a] of agg) {
@@ -648,6 +653,48 @@ async function buildUpload(templateBuf, rows, year, month) {
 }
 
 
+// Isi pokok file tarikan gaji: jumlah pegawai, bulan gaji (tglgaji), dan jenis ASN (angka ke-13/14 NIP P3K = 21). null bila bukan tarikan gaji.
+async function infoTarikan(buf) {
+  const s = sheetRows((await loadWb(buf)).worksheets[0]); if (!s.length) return null;
+  const h = s[0].map(v => String(cv(v) == null ? '' : cv(v)).trim()), iN = h.indexOf('nip'), iT = h.indexOf('tglgaji'); if (iN < 0 || h.indexOf('nama') < 0) return null;
+  const nips = s.slice(1).map(r => nipStr(r[iN])).filter(Boolean); if (!nips.length) return null;
+  const p3k = nips.filter(x => x.slice(12, 14) === '21').length, o = { n: nips.length, jenis: p3k > nips.length / 2 ? 'P3K' : 'PNS', tahun: 0, bulan: 0 };
+  const t = iT < 0 ? null : cv(s[1][iT]), m = t instanceof Date ? [0, t.getUTCFullYear(), t.getUTCMonth() + 1] : /^(\d{4})-(\d{1,2})/.exec(String(t || ''));
+  if (m) { o.tahun = Number(m[1]); o.bulan = Number(m[2]); }
+  return o;
+}
+// ================= LAPORAN BPJS (menu BPJS, setelah tahap 3) =================
+// Dari file PNS/P3K GAJI (hasil tahap 3): daftar NIP -> nama SIPD, dan jumlah Data TPP yang dipakai waktu pencocokan.
+async function readSipdNama(buf, kind) {
+  const wb = await loadWb(buf); toOldNames(wb, 'gaji');
+  const ws = wb.getWorksheet('MASTER NIP'), m = new Map(), t = wb.getWorksheet('MASTER ' + kind); if (!ws) return { nama: m, tpp: null };
+  const tpp = t ? { n: 0, bruto: 0, bpjs: 0, pph: 0 } : null;
+  if (t) for (let r = 2; r <= t.rowCount; r++) { const v = t.getRow(r).values; if (!nipStr(v[2])) continue; tpp.n++; tpp.bruto += int(v[4]); tpp.bpjs += int(v[5]); tpp.pph += int(v[6]); }
+  for (let r = 2; r <= ws.rowCount; r++) { const v = ws.getRow(r).values, k = nipStr(v[1]); if (k) m.set(k, String(cv(v[2]) == null ? '' : cv(v[2]))); }
+  return { nama: m, tpp };
+}
+// Urutan SKPD di sheet rekap Data TPP, supaya rekap BPJS urut sama.
+function urutanSkpd(wb) {
+  toOldNames(wb, 'data');
+  const ws = wb.getWorksheet('XX'), out = []; if (!ws) return out;
+  for (let r = 4; r <= ws.rowCount; r++) { const a = cv(ws.getRow(r).getCell(1).value), b = cv(ws.getRow(r).getCell(2).value); if (typeof a !== 'number' || !b) break; out.push(String(b)); }
+  return out;
+}
+// Baris Data TPP dengan NIP yang sudah dibetulkan sesuai SIPD. NIP yang hanya cocok dari nama ditandai merah,
+// kecuali data gaji SIMGAJI juga memakai NIP SIPD itu dan tidak mengenal NIP lama.
+function barisBpjs(master, sipdNama, gaji) {
+  const { match, fixed, notFound } = cocokkanNip(master, sipdNama), gagal = new Set(notFound.map(x => x.nip));
+  const ragu = new Set(fixed.filter(x => x.perluCek).map(x => x.lama));
+  const rows = master.map((r, i) => {
+    const x = Object.assign({}, r, { catatan: [], catatanMerah: [] }), baru = match.get(i);
+    if (baru && baru !== r.nip) {
+      x.nip = baru; const ket = 'NIP di file SKPD ' + r.nip + ', dibetulkan sesuai SIPD';
+      if (ragu.has(r.nip) && !(gaji && gaji[baru] && !gaji[r.nip])) x.catatanMerah.push(ket + ' (hanya cocok dari nama, pastikan ke SKPD)'); else x.catatan.push(ket);
+    } else if (gagal.has(r.nip)) x.catatan.push('Tidak ada di tarikan gaji SIPD (pensiun / pindah / CPNS baru?)');
+    return x;
+  });
+  return { rows, fixed, notFound };
+}
 // ---------- LAPORAN BPJS (permintaan Vard 3 Des 2026) ----------
 // Satu file: REKAP PER SKPD, DATA PNS, DATA P3K, PERLU DICEK. BRUTO UNTUK BPJS = BRUTO - PPH 21 (= TPP yang dibayar sebelum pajak).
 // Data BPJS harus benar (salah = BPJS pegawai bisa nonaktif), jadi tiap pegawai dicek:
@@ -673,7 +720,7 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan, k
   const fill = c => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: c } });
   const MERAH = fill('FFFFC7CE'), ORANYE = fill('FFFFE5CC'), hijau = fill('FF70AD47');
   const nol = () => ({ n: 0, dasar: 0, bpjs: 0 });
-  const rep = { PNS: nol(), P3K: nol(), merah: 0, oranye: 0, masalah: [], adaGaji: !!gaji };
+  const rep = { PNS: nol(), P3K: nol(), merah: 0, merahNip: 0, merahPotong: 0, oranye: 0, masalah: [], adaGaji: !!gaji };
   const daftar = (skpdOrder && skpdOrder.length ? skpdOrder.slice() : ORDER.slice());
   const per = {}, hitungNip = {};
   // Baris TPP 0 (BPJS juga 0) tidak masuk laporan BPJS. Pegawai dengan TPP dari 2 SKPD tetap 2 baris (keputusan Vard 3 Des 2026),
@@ -696,7 +743,7 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan, k
       const g = gaji ? gaji[nip] : null, batas = (g ? Math.max(0, 12000000 - (g.dasar || 0)) : 12000000) * NB;
       const dua = hitungNip[nip] > 1, G = gabNip[nip];
       const sisa = dua ? (sisaNip[nip] === undefined ? batas : sisaNip[nip]) : batas;
-      const harus = Math.round(Math.min(Math.max(dasar, 0), sisa) * 0.01), merah = [], oranye = [];
+      const harus = Math.round(Math.min(Math.max(dasar, 0), sisa) * 0.01), merah = (r.catatanMerah || []).slice(), oranye = (r.catatan || []).slice();
       if (dua) sisaNip[nip] = Math.max(0, sisa - Math.max(dasar, 0));
       if (!/^\d{18}$/.test(nip)) merah.push('NIP bukan 18 angka');
       if (dua) oranye.push('TPP dari ' + hitungNip[nip] + ' SKPD (' + G.skpd.join(' + ') + '): batas Rp12 jt & BPJS dicek gabungan');
@@ -718,8 +765,8 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan, k
       if (!kirim && (merah.length || (oranye.length && !/batas Rp12 jt bersama/.test(ket) || (oranye.length > 1)))) {
         const f = merah.length ? MERAH : ORANYE; if (merah.length || oranye.some(x => !/Kena batas/.test(x))) for (let c = 1; c <= 10; c++) ws.getRow(n).getCell(c).fill = f;
       }
-      if (merah.length) rep.merah++; else if (oranye.some(x => !/Kena batas/.test(x))) rep.oranye++;
-      if (merah.length || oranye.some(x => !/Kena batas/.test(x))) rep.masalah.push({ asn: k, nip, nama: g && g.nama ? g.nama : r.nama, skpd: r.skpd, dasar, bpjs, harus, ket, merah: merah.length > 0 });
+      if (merah.length) { rep.merah++; if (merah.some(x => !/^BPJS (KURANG|0 padahal)/.test(x))) rep.merahNip++; else rep.merahPotong++; } else if (oranye.some(x => !/Kena batas/.test(x))) rep.oranye++;
+      if (merah.length || oranye.some(x => !/Kena batas/.test(x))) rep.masalah.push({ asn: k, nip, nama: g && g.nama ? g.nama : r.nama, skpd: r.skpd, dasar, bpjs, harus, ket, merah: merah.length > 0, potong: merah.length > 0 && merah.every(x => /^BPJS (KURANG|0 padahal)/.test(x)) });
       rep[k].n++; rep[k].dasar += dasar; rep[k].bpjs += bpjs;
       const sk = r.skpd || '(tanpa SKPD)'; if (!daftar.includes(sk)) daftar.push(sk);
       const q = (per[sk] = per[sk] || { PNS: nol(), P3K: nol() })[k]; q.n++; q.dasar += dasar; q.bpjs += bpjs;
@@ -733,7 +780,7 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan, k
   }
   R.mergeCells('A1:K1'); R.getCell('A1').value = `LAPORAN BPJS ATAS TPP ${BLN.toUpperCase()} ${year}`; R.getCell('A1').font = { bold: true, size: 14 }; R.getCell('A1').alignment = { horizontal: 'center' };
   R.mergeCells('A2:K2');
-  if (!kirim) R.getCell('A2').value = 'Bruto untuk BPJS = BRUTO - PPH 21 (TPP dibayar sebelum pajak). Nama dari data gaji SIMGAJI. ' + (gaji ? `Dicek per pegawai terhadap data gaji ${BLG} ${year}: ` : 'Data gaji tidak tersedia: ') + (rep.merah ? `${rep.merah} pegawai MERAH harus dibetulkan (lihat sheet PERLU DICEK).` : 'tidak ada yang merah.') + (rep.oranye ? ` ${rep.oranye} oranye (info).` : '');
+  if (!kirim) R.getCell('A2').value = 'Bruto untuk BPJS = BRUTO - PPH 21 (TPP dibayar sebelum pajak). Nama dari data gaji SIMGAJI. ' + (gaji ? `Dicek per pegawai terhadap data gaji ${BLG} ${year}: ` : 'Data gaji tidak tersedia: ') + (rep.merah ? `${rep.merah} pegawai MERAH: ${rep.merahNip} masalah NIP/nama, ${rep.merahPotong} BPJS kurang dipotong (lihat sheet PERLU DICEK).` : 'tidak ada yang merah.') + (rep.oranye ? ` ${rep.oranye} oranye (info).` : '');
   R.getCell('A2').font = { italic: true, size: 9, bold: rep.merah > 0, color: { argb: rep.merah ? 'FF9C0006' : 'FF666666' } }; R.getCell('A2').alignment = { horizontal: 'center', wrapText: true }; R.getRow(2).height = 28;
   R.mergeCells('A3:A4'); R.mergeCells('B3:B4'); R.mergeCells('C3:E3'); R.mergeCells('F3:H3'); R.mergeCells('I3:K3');
   R.getCell('A3').value = 'NO'; R.getCell('B3').value = 'SKPD'; R.getCell('C3').value = 'PNS'; R.getCell('F3').value = 'P3K'; R.getCell('I3').value = 'TOTAL';
@@ -776,6 +823,6 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan, k
   rep.total = { n: rep.PNS.n + rep.P3K.n, dasar: rep.PNS.dasar + rep.P3K.dasar, bpjs: rep.PNS.bpjs + rep.P3K.bpjs };
   return { buffer: await wb.xlsx.writeBuffer(), report: rep };
 }
-const API = { bulanDisebut, buildBpjs, namaMirip, ORDER, KEYS, MONTHS, labelFor, sipdLabel, buildGabungan, readGabunganWb, loadWb, buildDataTpp, readDataTppMasters, readSp2d, aggregateSp2d, parseSp2dText, buildPencocokan, readPencocokanRows, buildUpload, fmt, nn, sim };
+const API = { infoTarikan, readSipdNama, urutanSkpd, barisBpjs, bulanDisebut, buildBpjs, namaMirip, ORDER, KEYS, MONTHS, labelFor, sipdLabel, buildGabungan, readGabunganWb, loadWb, buildDataTpp, readDataTppMasters, readSp2d, aggregateSp2d, parseSp2dText, buildPencocokan, readPencocokanRows, buildUpload, fmt, nn, sim };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.TPP = API;
 })(typeof window !== 'undefined' ? window : globalThis);
