@@ -326,14 +326,23 @@ async function readSp2d(file) { // file: {name, buffer}; PDF atau Excel
   }
   return parseSp2dText(text);
 }
+// Bulan yang disebut di keterangan SP2D (NOPEMBER = NOVEMBER, PEBRUARI = FEBRUARI).
+function bulanDisebut(ket) {
+  const up = String(ket || '').toUpperCase(), out = new Set(), AL = { NOPEMBER: 'NOVEMBER', PEBRUARI: 'FEBRUARI' };
+  const re = /\b(JANUARI|FEBRUARI|PEBRUARI|MARET|APRIL|MEI|JUNI|JULI|AGUSTUS|SEPTEMBER|OKTOBER|NOVEMBER|NOPEMBER|DESEMBER)\b/g; let m;
+  while ((m = re.exec(up))) out.add(MONTHS.indexOf(AL[m[1]] || m[1]) + 1);
+  return [...out];
+}
+// month: satu bulan (angka) atau beberapa bulan (array) untuk laporan gabungan.
+// SP2D masuk ke bulan TERAKHIR yang disebut di keterangannya (kekurangan bulan lalu ikut SP2D bulan berjalan);
+// SP2D tanpa nama bulan tetap dipakai.
 function aggregateSp2d(rows, month) {
   const tpp = [], skipped = [], agg = new Map();
-  const mName = month ? MONTHS[month - 1] : null;
+  const set = Array.isArray(month) ? month.map(Number) : (month ? [Number(month)] : []);
   for (const r of rows) {
     if (!isTpp(r.ket)) continue;
-    const up = r.ket.toUpperCase();
-    const otherMonth = MONTHS.find((x, i) => i !== month - 1 && up.includes('BULAN ' + x));
-    if (mName && !up.includes(mName) && otherMonth) { skipped.push(Object.assign({ alasan: `bulan ${otherMonth}` }, r)); continue; }
+    const b = bulanDisebut(r.ket), milik = b.length ? Math.max(...b) : 0;
+    if (set.length && milik && !set.includes(milik)) { skipped.push(Object.assign({ alasan: `bulan ${MONTHS[milik - 1]}` }, r)); continue; }
     const label = sipdLabel(r.ket);
     r.label = label; tpp.push(r);
     if (!label) continue;
@@ -355,7 +364,7 @@ async function buildDataTpp(templateBuf, gab, sp2dFiles, month) {
     rows.forEach((r, i) => { const rr = i + 2; ws.getRow(rr).values = [i + 1, r.nip, r.nama, r.bruto, r.bpjs, r.pph, r.bayar, r.skpd]; });
     // Kolom BRUTO UNTUK BPJS tidak lagi di sini (sudah ada file LAPORAN BPJS tersendiri, permintaan Vard 3 Des 2026)
     ws.getRow(1).getCell(1).value = 'NO';
-    for (const c of [9, 10]) { const h = ws.getRow(1).getCell(c); h.value = null; h.style = {}; ws.getColumn(c).width = 10; }
+    for (const c of [9, 10, 11, 12]) { const h = ws.getRow(1).getCell(c); h.value = null; h.style = {}; ws.getColumn(c).style = {}; ws.getColumn(c).width = 10; }
     styleHeader(ws, 1, 1, 8);
     styleBody(ws, 2, rows.length + 1, 1, 8, [4, 5, 6, 7], [2]);
     ws.views = [{ state: 'frozen', ySplit: 1 }];
@@ -655,7 +664,8 @@ function namaMirip(a, b) { // true bila nama sama/beda ejaan saja (gelar diabaik
   const ma = bi(A), mb = bi(B); let sama = 0; for (const [k, v] of ma) sama += Math.min(v, mb.get(k) || 0);
   return (2 * sama) / (A.length - 1 + B.length - 1) >= 0.5;
 }
-async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji) {
+async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan) {
+  const NB = Math.max(1, Number(nBulan) || 1); // laporan gabungan beberapa bulan: batas 12 jt & selisih pembulatan dikali jumlah bulan
   const wb = new ExcelJS.Workbook(); wb.creator = 'SIPATUH BPKAD HSU';
   const BLN = MONTHS[month - 1] || '', BLG = bulanGaji ? (MONTHS[bulanGaji - 1] || '') : '';
   const fill = c => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: c } });
@@ -681,7 +691,7 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji) {
     styleHeader(ws, 1, 1, 10); ws.getRow(1).getCell(7).fill = hijau;
     rows.forEach((r, i) => {
       const n = i + 2, dasar = (r.bruto || 0) - (r.pph || 0), bpjs = r.bpjs || 0, nip = String(r.nip || '');
-      const g = gaji ? gaji[nip] : null, batas = g ? Math.max(0, 12000000 - (g.dasar || 0)) : 12000000;
+      const g = gaji ? gaji[nip] : null, batas = (g ? Math.max(0, 12000000 - (g.dasar || 0)) : 12000000) * NB;
       const dua = hitungNip[nip] > 1, G = gabNip[nip];
       const sisa = dua ? (sisaNip[nip] === undefined ? batas : sisaNip[nip]) : batas;
       const harus = Math.round(Math.min(Math.max(dasar, 0), sisa) * 0.01), merah = [], oranye = [];
@@ -693,11 +703,11 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji) {
       if (dasar < 0) merah.push('Bruto untuk BPJS minus');
       else if (dasar === 0) { if (bpjs) merah.push('BPJS dipotong padahal TPP 0'); }
       else if (dua) { const hT = Math.round(Math.min(Math.max(G.dasar, 0), batas) * 0.01);
-        if (G.bpjs - hT < -1) merah.push('BPJS KURANG ' + fmt(hT - G.bpjs) + ' gabungan ' + hitungNip[nip] + ' SKPD (dipotong ' + fmt(G.bpjs) + ', seharusnya ' + fmt(hT) + ')');
-        else if (G.bpjs - hT > 1) oranye.push('BPJS lebih ' + fmt(G.bpjs - hT) + ' gabungan ' + hitungNip[nip] + ' SKPD (lebih potong)'); }
+        if (G.bpjs - hT < -NB) merah.push('BPJS KURANG ' + fmt(hT - G.bpjs) + ' gabungan ' + hitungNip[nip] + ' SKPD (dipotong ' + fmt(G.bpjs) + ', seharusnya ' + fmt(hT) + ')');
+        else if (G.bpjs - hT > NB) oranye.push('BPJS lebih ' + fmt(G.bpjs - hT) + ' gabungan ' + hitungNip[nip] + ' SKPD (lebih potong)'); }
       else if (!bpjs) merah.push('BPJS 0 padahal TPP dibayar');
-      else if (bpjs - harus < -1) merah.push('BPJS KURANG ' + fmt(harus - bpjs) + ' (seharusnya ' + fmt(harus) + ')');
-      else if (bpjs - harus > 1) oranye.push('BPJS lebih ' + fmt(bpjs - harus) + ' dari 1% (lebih potong)');
+      else if (bpjs - harus < -NB) merah.push('BPJS KURANG ' + fmt(harus - bpjs) + ' (seharusnya ' + fmt(harus) + ')');
+      else if (bpjs - harus > NB) oranye.push('BPJS lebih ' + fmt(bpjs - harus) + ' dari 1% (lebih potong)');
       if (!g && gaji === null) oranye.push('Tanpa data gaji: batas Rp12 jt belum dicek');
       if (g && dasar > batas) oranye.push('Kena batas Rp12 jt bersama gaji (dasar gaji ' + fmt(g.dasar) + ')');
       const ket = merah.concat(oranye).join('; ');
@@ -762,6 +772,6 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji) {
   rep.total = { n: rep.PNS.n + rep.P3K.n, dasar: rep.PNS.dasar + rep.P3K.dasar, bpjs: rep.PNS.bpjs + rep.P3K.bpjs };
   return { buffer: await wb.xlsx.writeBuffer(), report: rep };
 }
-const API = { buildBpjs, namaMirip, ORDER, KEYS, MONTHS, labelFor, sipdLabel, buildGabungan, readGabunganWb, loadWb, buildDataTpp, readDataTppMasters, readSp2d, aggregateSp2d, parseSp2dText, buildPencocokan, readPencocokanRows, buildUpload, fmt, nn, sim };
+const API = { bulanDisebut, buildBpjs, namaMirip, ORDER, KEYS, MONTHS, labelFor, sipdLabel, buildGabungan, readGabunganWb, loadWb, buildDataTpp, readDataTppMasters, readSp2d, aggregateSp2d, parseSp2dText, buildPencocokan, readPencocokanRows, buildUpload, fmt, nn, sim };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.TPP = API;
 })(typeof window !== 'undefined' ? window : globalThis);

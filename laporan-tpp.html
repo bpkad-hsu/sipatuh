@@ -14,7 +14,8 @@ header{padding:16px 16px 0}
 header .in{max-width:1100px;margin:0 auto;background:#fff;border:1px solid var(--line);border-left:4px solid var(--emas);border-radius:12px;padding:14px 20px;box-shadow:0 1px 2px rgba(15,42,35,.04);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
 header h1{margin:0;font-size:17px;font-weight:800;color:var(--ink)}
 header p{margin:2px 0 0;color:var(--mute);font-size:12px}
-.period{display:flex;gap:8px;align-items:center}
+.period{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.gabbox{position:relative;font-size:13px}.gabbox summary{cursor:pointer;padding:4px 10px;border:1px solid #c9d8cf;border-radius:8px;background:#fff;list-style:none}.gabbox[open] #gabList{position:absolute;right:0;top:110%;z-index:20;background:#fff;border:1px solid #c9d8cf;border-radius:10px;padding:10px;width:300px;box-shadow:0 6px 18px rgba(0,0,0,.12)}#gabList label{display:inline-block;width:46%;margin:3px 0}.gabbox.on summary{background:#fff6d6;border-color:#d4a72c;font-weight:700}
 .period label{font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.4px}
 select,input[type=number],input[type=text]{font:inherit;padding:8px 10px;border:1px solid #cfdcd6;border-radius:8px;background:#fff;color:var(--ink)}
 main{max-width:1100px;margin:0 auto;padding:16px}
@@ -96,7 +97,7 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 <script>try{if(window.self!==window.top)document.documentElement.classList.add("emb")}catch(e){document.documentElement.classList.add("emb")}</script>
 <header><div class="in">
   <div><h1>Laporan TPP</h1><p>SIPATUH · data TPP diambil dari unggahan SKPD; file diolah di browser ini dan tidak dikirim ke mana pun</p></div>
-  <div class="period"><label for="bln">Bulan TPP</label><select id="bln"></select><input id="thn" type="number" min="2024" max="2100" style="width:90px"><span id="muatInfo" style="font-size:13px;margin-left:10px"></span></div>
+  <div class="period"><label for="bln">Bulan TPP</label><select id="bln"></select><input id="thn" type="number" min="2024" max="2100" style="width:90px"><details class="gabbox" id="gabBox"><summary id="gabSum">+ Gabung bulan lain</summary><div id="gabList"></div></details><span id="muatInfo" style="font-size:13px;margin-left:10px"></span></div>
 </div></header>
 <main>
   <div class="steps" id="tabs"></div>
@@ -165,7 +166,7 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="tpp-core.js?v=1.9i"></script>
+<script src="tpp-core.js?v=2.3"></script>
 <script>
 (function(){
 'use strict';
@@ -201,20 +202,28 @@ async function ambilGajiCek(y, m) {
 const tabelMasalah = list => table([{ h: 'Tanda', raw: 1, f: x => x.merah ? tag('MERAH', 'bad') : tag('oranye', 'warn') }, { h: 'ASN', k: 'asn' }, { h: 'SKPD', k: 'skpd' }, { h: 'NIP', k: 'nip' }, { h: 'Nama', k: 'nama' }, { h: 'Masalah', k: 'ket' }], list);
 // TPP tersimpan di SIPATUH -> satu file Excel per SKPD (bentuk file SKPD), lalu diolah core.js seperti biasa
 async function ambilSipatuh(p, jenis) {
-  const j = await api('getTpp', { tahun: p.y, bulan: p.m, jenis });
-  const K = j.kolom; const ix = n => K.indexOf(n);
-  const iNip = ix('NIP'), iNama = ix('NAMA'), iSkpd = ix('SKPD'), iNilai = ix('NILAI_TPP'), iBpjs = ix('BPJS'), iPph = ix('PPH_TPP'), iAsn = ix('ASN'), iMet = ix('METODE');
-  const grup = new Map(), asing = [], metode = {};
-  for (const r of j.rows) {
-    const skpd = String(r[iSkpd] || '').trim();
-    const label = T.ORDER.includes(skpd.toUpperCase()) ? skpd.toUpperCase() : T.labelFor(skpd);
-    if (!label) { asing.push(skpd); continue; }
-    if (!grup.has(label)) grup.set(label, { PNS: [], P3K: [], asal: new Set() });
-    const g = grup.get(label); g.asal.add(skpd);
-    const nilai = Math.round(Number(r[iNilai]) || 0), bpjs = Math.round(Number(r[iBpjs]) || 0), pph = Math.round(Number(r[iPph]) || 0), bruto = nilai + pph;
-    g[String(r[iAsn]).toUpperCase() === 'P3K' ? 'P3K' : 'PNS'].push([String(r[iNip] || '').trim(), String(r[iNama] || ''), bruto, bpjs, pph, bruto - (bpjs + pph)]);
-    const m = String(r[iMet] || '-'); metode[m] = (metode[m] || 0) + 1;
+  const grup = new Map(), asing = [], metode = {}, perBulan = []; let jumlah = 0;
+  for (const bln of (p.ms || [p.m])) {
+    const j = await api('getTpp', { tahun: p.y, bulan: bln, jenis });
+    const K = j.kolom; const ix = n => K.indexOf(n);
+    const iNip = ix('NIP'), iNama = ix('NAMA'), iSkpd = ix('SKPD'), iNilai = ix('NILAI_TPP'), iBpjs = ix('BPJS'), iPph = ix('PPH_TPP'), iAsn = ix('ASN'), iMet = ix('METODE');
+    perBulan.push({ bulan: bln, n: j.rows.length }); jumlah += j.rows.length;
+    j.rows.forEach((r, ri) => {
+      const skpd = String(r[iSkpd] || '').trim();
+      const label = T.ORDER.includes(skpd.toUpperCase()) ? skpd.toUpperCase() : T.labelFor(skpd);
+      if (!label) { asing.push(skpd); return; }
+      if (!grup.has(label)) grup.set(label, { PNS: new Map(), P3K: new Map(), asal: new Set() });
+      const g = grup.get(label); g.asal.add(skpd);
+      const nilai = Math.round(Number(r[iNilai]) || 0), bpjs = Math.round(Number(r[iBpjs]) || 0), pph = Math.round(Number(r[iPph]) || 0), bruto = nilai + pph;
+      const nip = String(r[iNip] || '').trim(), kind = String(r[iAsn]).toUpperCase() === 'P3K' ? 'P3K' : 'PNS';
+      const kunci = /^\d{18}$/.test(nip) ? nip : '#' + bln + '_' + ri; // NIP sama dari bulan lain dijumlah (satu baris per NIP)
+      const x = g[kind].get(kunci);
+      if (x) { x[2] += bruto; x[3] += bpjs; x[4] += pph; x[5] += bruto - (bpjs + pph); }
+      else g[kind].set(kunci, [nip, String(r[iNama] || ''), bruto, bpjs, pph, bruto - (bpjs + pph)]);
+      const m = String(r[iMet] || '-'); metode[m] = (metode[m] || 0) + 1;
+    });
   }
+  for (const g of grup.values()) { g.PNS = [...g.PNS.values()]; g.P3K = [...g.P3K.values()]; }
   const files = [];
   for (const [label, g] of grup) {
     const wb = new ExcelJS.Workbook();
@@ -225,7 +234,7 @@ async function ambilSipatuh(p, jenis) {
     }
     files.push({ name: 'SIPATUH: ' + label, buffer: await wb.xlsx.writeBuffer(), label, sipatuh: true, n: g.PNS.length + g.P3K.length });
   }
-  return { files, jumlah: j.rows.length, asing: [...new Set(asing)], metode };
+  return { files, jumlah, perBulan, asing: [...new Set(asing)], metode };
 }
 
 // ---------- helper ----------
@@ -262,7 +271,21 @@ const now = new Date(); let defM = now.getMonth(), defY = now.getFullYear(); if 
 $('#bln').innerHTML = T.MONTHS.map((m, i) => `<option value="${i + 1}">${m[0] + m.slice(1).toLowerCase()}</option>`).join('');
 $('#bln').value = defM; $('#thn').value = defY;
 const qTahun = Number(new URLSearchParams(location.search).get('tahun')); if (qTahun > 2000) $('#thn').value = qTahun;
-const per = () => ({ m: Number($('#bln').value), y: Number($('#thn').value), M: T.MONTHS[Number($('#bln').value) - 1] });
+// Laporan gabungan: bulan TPP lain yang dibayar bersama (mis. Desember + November) dijumlah per NIP.
+const gabSet = new Set();
+const per = () => { const m = Number($('#bln').value), y = Number($('#thn').value), ms = [...new Set([...gabSet, m])].sort((a, b) => a - b);
+  return { m, y, ms, gab: ms.length > 1, M: ms.map(b => T.MONTHS[b - 1]).join('+') }; };
+const jnsSimpan = p => $('#jns').value + (p.gab ? 'G' + p.ms.map(b => ('0' + b).slice(-2)).join('') : ''); // hasil gabungan disimpan terpisah dari laporan per bulan
+const prevPer = p => blnLalu({ y: p.y, m: p.ms[0] }); // "bulan lalu" = bulan sebelum bulan TPP paling awal
+function drawGab() {
+  const m = Number($('#bln').value); gabSet.delete(m);
+  $('#gabList').innerHTML = '<div style="margin-bottom:6px;color:var(--mute)">Centang bulan TPP lain yang dibayar bersama bulan ' + T.MONTHS[m - 1].toLowerCase() + '. TPP dijumlah per NIP, SP2D semua bulan itu ikut dicocokkan.</div>' +
+    T.MONTHS.map((x, i) => i + 1 === m ? '' : `<label><input type="checkbox" data-gb="${i + 1}"${gabSet.has(i + 1) ? ' checked' : ''}> ${x[0] + x.slice(1).toLowerCase()}</label>`).join('');
+  const p = per(); $('#gabSum').textContent = p.gab ? 'Gabungan: ' + p.ms.map(b => T.MONTHS[b - 1].slice(0, 3)).join(' + ') + ' ▾' : '+ Gabung bulan lain';
+  $('#gabBox').classList.toggle('on', p.gab);
+}
+document.addEventListener('change', e => { const c = e.target.closest('[data-gb]'); if (!c) return; const b = Number(c.dataset.gb); if (c.checked) gabSet.add(b); else gabSet.delete(b); drawGab(); gantiPeriode(); });
+$('#bln').addEventListener('change', drawGab); setTimeout(drawGab, 0);
 function gantiPeriode() { // file bulan lain tidak dibawa ke periode baru
   for (const k of Object.keys(files)) files[k] = []; for (const k of Object.keys(carried)) delete carried[k];
   document.querySelectorAll('.drop').forEach(d => { delete d.dataset.manual; const i = d.querySelector('input'); if (i) i.value = ''; showFiles(d.dataset.in); });
@@ -297,7 +320,7 @@ function showFiles(key) {
 document.querySelectorAll('.drop').forEach(d => {
   const key = d.dataset.in, inp = d.querySelector('input');
   const set = list => { files[key] = Array.from(list).filter(f => /\.(xlsx|pdf)$/i.test(f.name)); showFiles(key); if (key === 'skpd') { gabOverrides = {}; drawMap(); }
-    const f0 = files[key][0]; if (f0 && KUNCI_PREV[key] && !(carried[key] && carried[key].otomatis)) readBuf(f0).then(b => simpanHasil(KUNCI_PREV[key], f0.name, b, blnLalu(per()))).catch(() => {}); };
+    const f0 = files[key][0]; if (f0 && KUNCI_PREV[key] && !(carried[key] && carried[key].otomatis)) readBuf(f0).then(b => simpanHasil(KUNCI_PREV[key], f0.name, b, prevPer(per()))).catch(() => {}); };
   inp.addEventListener('change', () => set(inp.files));
   d.addEventListener('dragover', e => { e.preventDefault(); d.classList.add('over'); });
   d.addEventListener('dragleave', () => d.classList.remove('over'));
@@ -319,7 +342,7 @@ const unb64 = t => { const s = atob(t), u = new Uint8Array(s.length); for (let i
 const blnLalu = p => p.m > 1 ? { y: p.y, m: p.m - 1 } : { y: p.y - 1, m: 12 };
 const simpanStatus = {};
 async function simpanHasil(kunci, name, buffer, q) {
-  const p = q || per(), j = $('#jns').value, el = document.getElementById('simpanInfo');
+  const p = q || per(), j = q ? $('#jns').value : jnsSimpan(p), el = document.getElementById('simpanInfo');
   try { await api('simpanLaporan', { tahun: p.y, bulan: p.m, jenis: j, kunci, nama: name, data: b64(buffer) }); simpanStatus[kunci] = 'ok'; }
   catch (e) { simpanStatus[kunci] = 'gagal'; console.warn(e);
     const t = /AKSI_TIDAK_DIKENAL/.test(e.message) ? 'Code.gs belum versi 1.8, jadi hasil belum bisa disimpan di SIPATUH.' : 'Hasil belum tersimpan di SIPATUH: ' + e.message;
@@ -328,7 +351,7 @@ async function simpanHasil(kunci, name, buffer, q) {
 }
 let muatKe = 0;
 async function muatBulanLalu() {
-  const p = per(), q = blnLalu(p), j = $('#jns').value, ke = ++muatKe, nb = T.MONTHS[q.m - 1].toLowerCase(), info = $('#muatInfo');
+  const p = per(), q = prevPer(p), j = $('#jns').value, ke = ++muatKe, nb = T.MONTHS[q.m - 1].toLowerCase(), info = $('#muatInfo');
   const tulis = (t, warna) => { if (ke === muatKe && info) { info.textContent = t; info.style.color = warna || 'var(--mute)'; } };
   for (const k of Object.keys(KUNCI_PREV)) { if (carried[k] && carried[k].otomatis) { delete carried[k]; showFiles(k); } }
   tulis('⏳ Mencari hasil ' + nb + ' ' + q.y + ' di SIPATUH…');
@@ -374,7 +397,8 @@ async function run1() {
   const ganti = new Set(tambahan.map(f => f.label).filter(Boolean));
   const list = src.files.filter(f => !ganti.has(f.label)).concat(tambahan);
   if (!list.length) throw new Error(`Belum ada data ${jenis} ${p.M} ${p.y} di SIPATUH. Pastikan SKPD sudah menyimpan TPP (menu Hitung TPP), atau pilih file SKPD tambahan.`);
-  $('#srcInfo').textContent = `${fmt(src.jumlah)} pegawai dari ${src.files.length} SKPD (diambil ${new Date().toLocaleTimeString('id-ID')})`;
+  $('#srcInfo').textContent = (p.gab ? 'Gabungan ' + src.perBulan.map(x => T.MONTHS[x.bulan - 1].toLowerCase() + ' ' + fmt(x.n)).join(' + ') + ' baris TPP, ' : `${fmt(src.jumlah)} pegawai `) + `dari ${src.files.length} SKPD (diambil ${new Date().toLocaleTimeString('id-ID')})`;
+  if (p.gab && src.perBulan.some(x => !x.n)) throw new Error('Belum ada TPP tersimpan untuk bulan ' + src.perBulan.filter(x => !x.n).map(x => T.MONTHS[x.bulan - 1].toLowerCase()).join(', ') + '. Unggah dulu TPP bulan itu, atau hapus centangnya di Gabung bulan lain.');
   const prevF = (files.gabPrev || [])[0], prev = prevF || carried.gabPrev || null; // file dipilih, atau otomatis dari SIPATUH
   const res = await T.buildGabungan(list, prevF ? await readBuf(prevF) : (prev ? prev.buffer : null), { overrides: gabOverrides });
   const r = res.report;
@@ -429,7 +453,7 @@ async function run2() {
   const gab = T.readGabunganWb(await T.loadWb(g.buffer));
   if (!gab.PNS.length && !gab.P3K.length) throw new Error('File gabungan tidak berisi data (sheet PNS / P3K tidak ditemukan).');
   const p = per();
-  const res = await T.buildDataTpp(tpl.buffer, gab, sp, p.m);
+  const res = await T.buildDataTpp(tpl.buffer, gab, sp, p.ms);
   const r = res.report, name = `DATA TPP ${p.M} ${p.y}.xlsx`;
   const rows = r.xxx.map(x => Object.assign({ ok: Array.isArray(x.cek) && x.cek.every(Boolean) }, x));
   const bad = rows.filter(x => !x.ok);
@@ -443,7 +467,7 @@ async function run2() {
   }
   if (r.unmatchedSp2d.length) h += msg('warn', `<b>${r.unmatchedSp2d.length} SP2D TPP tidak dikenali SKPD-nya</b>, tidak ikut dihitung:<ul style="margin:4px 0 0;padding-left:18px">` + r.unmatchedSp2d.map(x => `<li>${esc(x.nomor)}: ${esc(x.ket)} (Rp${fmt(x.bruto)})</li>`).join('') + '</ul>');
   const gj = await ambilGajiCek(p.y, p.m);
-  const bp = await T.buildBpjs(gab, p.m, p.y, r.xxx.map(x => x.skpd), gj.map, gj.bulan), nameB = `LAPORAN BPJS TPP ${p.M} ${p.y}.xlsx`;
+  const bp = await T.buildBpjs(gab, p.m, p.y, r.xxx.map(x => x.skpd), gj.map, gj.bulan, p.ms.length), nameB = `LAPORAN BPJS TPP ${p.M} ${p.y}.xlsx`;
   h += `<div class="row" style="margin:12px 0">${dlBtn('dl2', 'Unduh ' + name)}${dlBtn('dl2b', 'Unduh ' + nameB)}<button class="btn sec" id="next2">Lanjut ke tahap 3 →</button></div>`;
   const br = bp.report, merahB = br.masalah.filter(x => x.merah);
   h += `<h3>Laporan BPJS</h3>` + tiles([['Pegawai', fmt(br.total.n)], ['Bruto untuk BPJS', fmt(br.total.dasar)], ['BPJS', fmt(br.total.bpjs)], ['MERAH (harus dibetulkan)', fmt(br.merah)], ['Oranye (info)', fmt(br.oranye)]]);
