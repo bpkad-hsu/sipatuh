@@ -192,7 +192,7 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="tpp-core.js?v=2.7b"></script>
+<script src="tpp-core.js?v=2.8"></script>
 <script>
 (function(){
 'use strict';
@@ -448,9 +448,10 @@ let LAP5 = null, bagiKe = 0; // LAP5 = laporan BPJS periode yang sedang tampil
 async function gambarBagi() {
   const p = per(), ke = ++bagiKe, el = $('#bagiIsi'), j = jnsSimpan(p); let d; const asli = {};
   try { d = await api('listBagi'); for (const m of p.ms) asli[m] = await daftarAsli(p.y, m); }
-  catch (e) { if (ke === bagiKe) el.innerHTML = msg('warn', /AKSI_TIDAK_DIKENAL/.test(e.message) ? 'Code.gs belum versi 2.3. Deploy versi baru dulu supaya bisa membagikan ke BPJS.' : esc(e.message)); return; }
+  catch (e) { if (ke === bagiKe) el.innerHTML = msg('warn', /AKSI_TIDAK_DIKENAL/.test(e.message) ? 'Code.gs belum versi 2.4. Deploy versi baru dulu supaya bisa membagikan ke BPJS.' : esc(e.message)); return; }
   if (ke !== bagiKe) return;
   const b = d.rows.find(x => x.tahun === p.y && x.bulan === p.m && x.jenis === j), L = LAP5 && LAP5.ke === muatKe ? LAP5 : null, sudah = k => b && b.files.find(f => f.kunci === k);
+  const akun = d.akun || [], email = akun.map(x => x[1]).filter(Boolean).join(', ');
   const wk = t => { const m = /^(\d\d)-(\d\d)-(\d{4}) (\d\d):(\d\d)/.exec(t || ''); return m ? +(m[3] + m[2] + m[1] + m[4] + m[5]) : 0; };
   const baris = [{ k: 'LAPORAN', label: 'Laporan BPJS TPP ' + p.M, nama: L && L.name, s: sudah('LAPORAN'), beda: b && L && (b.n !== L.n || b.bpjs !== L.bpjs) }];
   for (const m of p.ms) for (const kind of ['PNS', 'P3K']) { const f = asli[m].find(x => x.kunci === KUNCI_ASLI[kind]), k = kind + ('0' + m).slice(-2), s = sudah(k);
@@ -458,24 +459,23 @@ async function gambarBagi() {
   el.innerHTML = '<div class="tblwrap"><table><thead><tr><th></th><th>File</th><th>Nama file</th><th>Dibagikan</th><th>Diunduh BPJS</th></tr></thead><tbody>' + baris.map(x =>
       `<tr><td><input type="checkbox" class="bagiPilih" value="${x.k}" ${x.nama || x.s ? '' : 'disabled'} ${x.nama && (!x.s || x.beda) ? 'checked' : ''}></td><td><b>${x.label}</b></td><td>${x.nama ? esc(x.nama) : '<span style="color:var(--mute)">belum ada</span>'}</td>` +
       `<td>${x.s ? '✓ ' + esc(x.s.waktu) + (x.beda ? '<br><b style="color:var(--warn)">file sekarang berbeda, bagikan ulang</b>' : '') : 'belum'}</td><td>${x.s ? esc(x.s.unduh || 'belum') : '–'}</td></tr>`).join('') + '</tbody></table></div>'
-    + ((d.akun || []).length ? '' : msg('warn', 'Akun BPJS belum ada. Buat di menu <b>Pengguna & SKPD</b>, pilih Peran <b>BPJS Kesehatan</b>.'))
-    + `<div class="row" style="margin:12px 0;align-items:flex-end"><label style="flex:1;min-width:260px">Email BPJS untuk pemberitahuan (boleh kosong; lebih dari satu pisahkan koma)<br><input id="bagiEmail" type="text" style="width:100%;padding:9px;box-sizing:border-box" placeholder="belum ada email"></label>`
-    + `<button class="btn" id="bagiOn">Bagikan yang dicentang</button>${b ? '<button class="btn sec" id="bagiOff">Tarik kembali yang dicentang</button>' : ''}</div>`;
-  $('#bagiEmail').value = d.email;
+    + (!akun.length ? msg('warn', 'Akun BPJS belum ada. Buat di menu <b>Pengguna & SKPD</b>, pilih Peran <b>BPJS Kesehatan</b>.')
+      : email ? `<p class="hint">Email pemberitahuan dikirim ke: <b>${esc(email)}</b> (diisi BPJS di akunnya).</p>`
+      : msg('info', 'BPJS belum mengisi email di akunnya, jadi belum ada email pemberitahuan. BPJS bisa mengisinya sendiri setelah login.'))
+    + `<div class="row" style="margin:12px 0"><button class="btn" id="bagiOn">Bagikan yang dicentang</button>${b ? '<button class="btn sec" id="bagiOff">Tarik kembali yang dicentang</button>' : ''}</div>`;
   const info = (c, t) => { $('#bagiInfo').innerHTML = msg(c, t); }, pilih = () => [...el.querySelectorAll('.bagiPilih:checked')].map(x => baris.find(y => y.k === x.value));
   const kirim = async (on, x) => { [$('#bagiOn'), $('#bagiOff')].filter(Boolean).forEach(t => { t.disabled = true; }); info('info', '⏳ Sedang diproses…');
     let c, t; try {
       if (on && x.files.includes('LAPORAN')) await api('simpanLaporan', { tahun: p.y, bulan: p.m, jenis: j + 'BPJS', kunci: 'DATA', nama: L.name, data: b64(L.buffer) }); // yang dibagikan = yang tampil di layar
       const h = await api('bagiBpjs', Object.assign({ tahun: p.y, bulan: p.m, jenis: j, on }, x));
-      c = h.emailGagal ? 'warn' : 'ok'; t = !on ? `✓ ${h.jumlah} file ditarik. BPJS tidak bisa melihatnya lagi.` : `✓ ${h.jumlah} file dibagikan ke akun BPJS. ` + (h.emailGagal ? '<b>Email gagal dikirim:</b> ' + esc(h.emailGagal) : h.email ? `Email pemberitahuan terkirim ke ${h.email} alamat.` : 'Tanpa email, karena alamatnya kosong.');
+      c = h.emailGagal ? 'warn' : 'ok'; t = !on ? `✓ ${h.jumlah} file ditarik. BPJS tidak bisa melihatnya lagi.` : `✓ ${h.jumlah} file dibagikan ke akun BPJS. ` + (h.emailGagal ? '<b>Email gagal dikirim:</b> ' + esc(h.emailGagal) : h.email ? `Email pemberitahuan terkirim ke ${h.email} alamat.` : 'Tanpa email, karena BPJS belum mengisi email di akunnya.');
     } catch (e) { c = 'bad'; t = esc(e.message); }
     if (ke !== bagiKe) return; await gambarBagi(); info(c, t); };
-  $('#bagiOn').onclick = () => { const s = pilih(), email = $('#bagiEmail').value.trim(), salah = email.split(/[,;\s]+/).filter(a => a && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a)), lap = s.some(x => x.k === 'LAPORAN');
+  $('#bagiOn').onclick = () => { const s = pilih(), lap = s.some(x => x.k === 'LAPORAN');
     if (!s.length) return info('bad', 'Centang dulu file yang mau dibagikan.');
     if (s.some(x => !x.nama)) return info('bad', esc(s.filter(x => !x.nama).map(x => x.label).join(', ')) + ' belum ada, jadi belum bisa dibagikan.');
-    if (salah.length) return info('bad', 'Alamat email tidak sah: ' + esc(salah.join(', ')));
     if (!confirm((lap && L.salah.length ? `PERHATIAN: ${L.salah.length} pegawai NIP/namanya bermasalah:\n${L.salah.slice(0, 8).map(x => '- ' + x.nama).join('\n')}\n\n` : '') + `Bagikan ke BPJS?\n${s.map(x => '- ' + x.label).join('\n')}\n` + (lap ? `\nLaporan: ${fmt(L.n)} pegawai, BPJS Rp${fmt(L.bpjs)}\n` : '') + (email ? '\nEmail pemberitahuan ke: ' + email : '\nTanpa email pemberitahuan.'))) return;
-    kirim(true, Object.assign({ email, files: s.map(x => x.k) }, lap ? { ringkas: { n: L.n, bpjs: L.bpjs } } : {})); };
+    kirim(true, Object.assign({ files: s.map(x => x.k) }, lap ? { ringkas: { n: L.n, bpjs: L.bpjs } } : {})); };
   if (b) $('#bagiOff').onclick = () => { const s = pilih().filter(x => x.s), u = s.filter(x => x.s.unduh).length;
     if (!s.length) return info('bad', 'Centang dulu file yang sudah dibagikan dan mau ditarik.');
     if (confirm(`Tarik kembali?\n${s.map(x => '- ' + x.label).join('\n')}` + (u ? `\n\n${u} file sudah pernah diunduh BPJS, jadi beri tahu mereka juga.` : ''))) kirim(false, { files: s.map(x => x.k) }); };

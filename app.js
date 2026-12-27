@@ -23,7 +23,7 @@
   function muat(on, teks) { $('muat').classList.toggle('sembunyi', !on); if (teks) $('muatTeks').textContent = teks; }
   function simpanSesi() { try { sessionStorage.setItem('sipatuh', JSON.stringify({ token:S.token, user:S.user })); } catch (e) {} }
   function bacaSesi() { try { var o = JSON.parse(sessionStorage.getItem('sipatuh') || 'null'); if (o) { S.token = o.token; S.user = o.user; } } catch (e) {} }
-  function hapusSesi() { S.token = null; S.user = null; try { sessionStorage.removeItem('sipatuh'); } catch (e) {} }
+  function hapusSesi() { S.token = null; S.user = null; try { sessionStorage.removeItem('sipatuh'); sessionStorage.removeItem('sipatuh_admin'); } catch (e) {} }
   function pesan(el, jenis, teks) { el.innerHTML = '<div class="' + jenis + '">' + teks + '</div>'; }
   function opsi(arr, pilih) { return arr.map(function (a) { var v = Array.isArray(a) ? a[0] : a, t = Array.isArray(a) ? a[1] : a; return '<option value="' + esc(v) + '"' + (String(v) === String(pilih) ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join(''); }
   function opsiBulan(pilih) { var a = []; for (var i = 1; i <= 12; i++) a.push([i, BULAN[i]]); return opsi(a, pilih || (new Date().getMonth() + 1)); }
@@ -284,11 +284,38 @@
   }
 
   /* ---------- tampilan utama ---------- */
+  /* Mode "Lihat sebagai": admin melihat tampilan akun lain. Penyimpanan ditolak oleh Code.gs, bukan hanya disembunyikan di sini. */
+  var NAMA_PERAN = { SKPD:'operator SKPD', ANGGARAN:'akun anggaran', BPJS:'akun BPJS' };
+  function mulaiLihat(role, skpd) {
+    return jalan('Membuka tampilan…', api('lihatSebagai', { role:role, skpd:skpd })).then(function (j) {
+      sessionStorage.setItem('sipatuh_admin', JSON.stringify({ token:S.token, user:S.user })); S.token = j.token; S.user = j.user; simpanSesi(); location.reload(); });
+  }
+  function selesaiLihat() { var a = sessionStorage.getItem('sipatuh_admin'); if (!a) { hapusSesi(); return tampil(); } sessionStorage.setItem('sipatuh', a); sessionStorage.removeItem('sipatuh_admin'); location.reload(); }
+  function gambarLihat() {
+    var b = $('lihatBar'), on = !!S.user.LIHAT; $('bGantiPin').style.display = on ? 'none' : ''; $('bKeluar').textContent = on ? 'Kembali ke admin' : 'Keluar';
+    if (!on) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.id = 'lihatBar'; b.className = 'lihatBar'; var k = document.querySelector('#vUtama .kanan'); k.insertBefore(b, k.firstChild); }
+    b.innerHTML = '<span>Anda melihat sebagai <b>' + NAMA_PERAN[S.user.ROLE] + (S.user.ROLE === 'BPJS' ? '' : ' ' + esc(rapi(S.user.NAMA_SKPD))) + '</b>. Hanya untuk melihat, perubahan tidak disimpan.</span><button class="kecil">Kembali ke admin</button>';
+    b.querySelector('button').onclick = selesaiLihat;
+  }
+  function tampilAkun() {
+    var pin = !!S.user.WAJIB_GANTI, em = S.user.EMAIL === '', adaEmail = S.user.EMAIL !== undefined, wajib = pin || em;
+    $('vGanti').classList.remove('sembunyi'); $('gPesan').innerHTML = '';
+    $('gJudul').textContent = !wajib ? 'Akun Saya' : pin ? (em ? 'Ganti PIN dan isi email' : 'Ganti PIN') : 'Isi email';
+    $('gKet').textContent = (!wajib ? 'Ubah email atau PIN Anda. Kosongkan ketiga kotak PIN kalau PIN tidak diganti.' : 'Wajib diisi sebelum melanjutkan.') +
+      (wajib && !pin ? '' : ' PIN minimal 6 karakter dan tidak mudah ditebak.') + (adaEmail ? ' Gunakan email kantor atau dinas; Gmail dan Yahoo boleh. Email dipakai untuk pemberitahuan resmi dari BPKAD dan untuk Lupa PIN; boleh lebih dari satu, pisahkan dengan koma.' : '');
+    document.querySelectorAll('.gPin').forEach(function (e) { e.style.display = wajib && !pin ? 'none' : ''; });
+    $('gEmailKotak').style.display = adaEmail ? '' : 'none'; $('gEmail').value = S.user.EMAIL || '';
+    $('gBatal').textContent = wajib ? 'Keluar' : 'Kembali';
+    ['gLama','gBaru','gUlang'].forEach(function (i) { $(i).value = ''; });
+  }
   function tampil() {
     ['vLogin','vGanti','vUtama'].forEach(function (v) { $(v).classList.add('sembunyi'); });
     if (!S.token) { $('vLogin').classList.remove('sembunyi'); return; }
-    if (S.user.WAJIB_GANTI) { $('vGanti').classList.remove('sembunyi'); return; }
+    // Login pertama / PIN di-reset: wajib ganti PIN; email kosong: wajib isi email. EMAIL undefined = Code.gs lama, tidak dipaksa.
+    if (S.user.WAJIB_GANTI || S.user.EMAIL === '' || S.akunSaya) { tampilAkun(); return; }
     $('vUtama').classList.remove('sembunyi');
+    gambarLihat();
     $('hUser').textContent = rapi(S.user.NAMA_SKPD); $('hInisial').textContent = String(S.user.NAMA_SKPD || '?').replace(/[^A-Z0-9 ]/gi, '').split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase();
     $('hPeran').textContent = (isAnggaran() || isBpjs() ? '' : (isAdmin() ? 'Administrator' : 'Operator SKPD') + ' · ') + S.user.USERNAME;
     var menu = isAdmin()
@@ -995,10 +1022,10 @@
     var bln = Number($('nBln').value), jns = $('nJns').value, teks = BULAN[bln] + ' ' + S.tahun + ' – ' + $('nJns').selectedOptions[0].text;
     jalan('Mencari SKPD penerima…', api('cekPemberitahuan', { tahun:S.tahun, bulan:bln, jenis:jns })).then(function (j) {
       if (!j.rows.length) { pesan($('nHasil'), 'peringatan', 'Belum ada data ' + esc(teks) + ' (gaji maupun PDF), jadi belum ada SKPD yang perlu diberi tahu.'); return; }
-      var tanpa = j.rows.filter(function (r) { return !r.email; }).length;
-      $('nHasil').innerHTML = '<div class="tabel"><table><tr><th><input type="checkbox" id="nSemua" checked></th><th>SKPD</th><th>Data gaji</th><th>PDF</th><th>Email SKPD (boleh lebih dari satu, pisahkan koma)</th><th>Sudah diberi tahu</th></tr>' + j.rows.map(function (r, i) {
+      var tanpa = j.rows.filter(function (r) { return !r.email && !r.emailAkun; }).length;
+      $('nHasil').innerHTML = '<div class="tabel"><table><tr><th><input type="checkbox" id="nSemua" checked></th><th>SKPD</th><th>Data gaji</th><th>PDF</th><th>Email dari akun SKPD</th><th>Email tambahan (boleh lebih dari satu, pisahkan koma)</th><th>Sudah diberi tahu</th></tr>' + j.rows.map(function (r, i) {
         return '<tr><td><input type="checkbox" class="nPilih" data-i="' + i + '"' + (r.sudah ? '' : ' checked') + '></td><td>' + esc(r.skpd) + '</td><td>' + (r.gaji ? rp(r.gaji) + ' pegawai' : '-') + '</td><td>' + (r.pdf ? r.pdf + ' file' : '-') + '</td>' +
-          '<td><input class="nEmail" data-i="' + i + '" value="' + esc(r.email) + '" placeholder="belum ada email" style="min-width:240px"></td><td>' + (r.sudah ? esc(r.sudah) : '-') + '</td></tr>';
+          '<td>' + (r.emailAkun ? esc(r.emailAkun) : '<small>belum diisi</small>') + '</td><td><input class="nEmail" data-i="' + i + '" value="' + esc(r.email) + '" placeholder="boleh kosong" style="min-width:240px"></td><td>' + (r.sudah ? esc(r.sudah) : '-') + '</td></tr>';
       }).join('') + '</table></div>' +
         (tanpa ? '<div class="peringatan">' + tanpa + ' SKPD belum punya email: tetap dapat pemberitahuan di aplikasi, tapi tidak dapat email. Isi kolom email di atas kalau ada (tersimpan untuk berikutnya).</div>' : '') +
         (j.kuota >= 0 ? '<div class="info">Sisa kuota email Google hari ini: <b>' + j.kuota + '</b> alamat.</div>' : '') +
@@ -1652,7 +1679,7 @@
   }
   function pilihTppMassal(files, lewat) {
     $('mHasil').innerHTML = '';
-    jalan('Menyiapkan…', Promise.all([muatSkrip('tpp-core.js?v=2.7b', 'TPP'), api('daftarSkpd')])).then(function (x) {
+    jalan('Menyiapkan…', Promise.all([muatSkrip('tpp-core.js?v=2.8', 'TPP'), api('daftarSkpd')])).then(function (x) {
       var daftar = x[1].skpd, T = window.TPP;
       var tebak = files.map(function (f) { var l = T.labelFor(f.name.replace(/\.[^.]+$/, '')); return daftar.indexOf(l) >= 0 ? l : ''; });
       var pakai = {}; tebak.forEach(function (l) { if (l) pakai[l] = (pakai[l] || 0) + 1; });
@@ -2256,15 +2283,15 @@
   /* ---------- LAPORAN TPP (khusus BPKAD): gabungan, Data TPP, pencocokan gaji SIPD, format upload ---------- */
   function vLaporan() {
     $('aksiHal').innerHTML = '<button class="ke2 kecil" id="lapTab">Buka di tab baru</button>';
-    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.7b&tahun=' + S.tahun, '_blank'); };
-    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.7b&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.8&tahun=' + S.tahun, '_blank'); };
+    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.8&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
   }
 
   /* ---------- BPJS 4% (khusus BPKAD, permintaan Vard 27 Des 2026) ----------
      Tagihan iuran BPJS Kesehatan 4% bagian pemda = 4 x iuran 1% pegawai atas TPP (data TPP SIPATUH) dan gaji terusan/susulan/rapel (IWP 1% SIMGAJI).
      Gaji induk tidak dibayar dari sini. File setoran dari BPJS (pilihan) dipakai untuk cek silang.
      Status disimpan sebagai file JSON di folder laporan Drive (jenis BPJS4, kunci DATA, bulan 1) – tanpa ganti Code.gs. */
-  var URL_BPJS4 = 'bpjs4.js?v=2.7b';
+  var URL_BPJS4 = 'bpjs4.js?v=2.8';
   function b64Teks(s) { return btoa(unescape(encodeURIComponent(s))); }
   function teksB64(s) { return decodeURIComponent(escape(atob(s))); }
   function muatStatusB4(t) {
@@ -2295,7 +2322,7 @@
       S.bpjsBagian = k;
       document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.classList.toggle('aktif', b.dataset.b === k); });
       if (k === 'b4') return vBpjs4();
-      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.7b&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.8&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
     }
     document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.onclick = function () { buka(b.dataset.b); }; });
     buka(S.bpjsBagian || 'lap');
@@ -2527,12 +2554,15 @@
   }
 
   function vAdmin() {
-    $('isi').innerHTML = '<div class="kartu"><h2>Tambah / ubah pengguna</h2><div class="baris">' +
+    $('isi').innerHTML = '<div class="kartu"><h2>Lihat sebagai</h2><div class="info">Melihat SIPATUH persis seperti yang dilihat akun lain, tanpa perlu akun percobaan. Hanya untuk melihat: tidak ada data yang bisa berubah.</div><div class="baris">' +
+      '<label>Peran <select id="lsRole"><option value="SKPD">Operator SKPD</option><option value="ANGGARAN">Anggaran Gaji</option><option value="BPJS">BPJS Kesehatan</option></select></label><label>SKPD <select id="lsSkpd"></select></label><button id="lsBuka">Lihat</button></div></div>' +
+      '<div class="kartu"><h2>Tambah / ubah pengguna</h2><div class="baris">' +
       '<label>Username <input id="aUser" placeholder="mis. disdik"></label><label>Nama SKPD (sama persis dengan peta) <select id="aSkpd"></select></label>' +
       '<label>Peran <select id="aRole"><option value="SKPD">SKPD (operator gaji/TPP)</option><option value="ANGGARAN">Anggaran Gaji saja</option><option value="BPJS">BPJS Kesehatan (hanya unduh)</option><option value="ADMIN">Admin BPKAD</option></select></label>' +
+      '<label>Email <input id="aEmail" placeholder="boleh kosong, nanti diisi sendiri"></label>' +
       '<label>PIN awal / reset PIN <input id="aPin" placeholder="kosongkan bila tidak diubah"></label>' +
       '<label>Aktif <select id="aAktif"><option value="1">Ya</option><option value="0">Tidak</option></select></label><button id="aSimpan">Simpan</button></div>' +
-      '<div class="info">Mengganti hak akses: klik <b>Ubah</b> di daftar pengguna, pilih Peran, lalu Simpan. Pengguna itu otomatis harus login lagi dengan hak akses baru; PIN-nya tetap. Pengguna baru & PIN yang di-reset <b>wajib ganti PIN</b> saat login berikutnya. Nama SKPD diambil dari sheet MAP_SATKER (kolom SKPD) di spreadsheet.<br><b>Akun untuk BPJS:</b> isi Username (mis. bpjs), pilih Peran <b>BPJS Kesehatan</b>, isi PIN awal, Simpan. Akun ini hanya bisa mengunduh file yang Anda bagikan di menu BPJS.</div></div>' +
+      '<div class="info">Mengganti hak akses: klik <b>Ubah</b> di daftar pengguna, pilih Peran, lalu Simpan. Pengguna itu otomatis harus login lagi dengan hak akses baru; PIN-nya tetap. Pengguna baru & PIN yang di-reset <b>wajib ganti PIN</b> saat login berikutnya. Tiap akun juga wajib mengisi email; PIN dan email bisa diubah sendiri lewat tombol <b>Akun Saya</b>. Nama SKPD diambil dari sheet MAP_SATKER (kolom SKPD) di spreadsheet.<br><b>Akun untuk BPJS:</b> isi Username (mis. bpjs), pilih Peran <b>BPJS Kesehatan</b>, isi PIN awal, Simpan. Akun ini hanya bisa mengunduh file yang Anda bagikan di menu BPJS.</div></div>' +
       '<div class="kartu"><h2>Akun Anggaran Gaji</h2><div class="info">Satu akun tambahan per SKPD, nama akun = akun SKPD + <b>_anggaran</b> (mis. disdik_anggaran). Akun ini hanya bisa membuka Beranda dan Anggaran Gaji SKPD-nya, sedangkan akun operator SKPD hanya Beranda, Gaji, dan TPP Bulanan. SKPD yang sudah punya dilewati.</div><div class="baris"><button id="kBuat">Buat akun anggaran untuk semua SKPD</button></div><div id="kHasil"></div></div>' +
       '<div class="kartu"><h2>Impor banyak pengguna dari Excel</h2><div class="baris"><label>File Excel pengguna <input type="file" id="iFile" accept=".xlsx,.xls,.csv"></label><button class="ke2" id="iContoh">Unduh contoh format</button></div>' +
       '<div class="info">Kolom yang dibaca: <b>USERNAME</b>, <b>SKPD</b> (atau NAMA SKPD), <b>PIN</b>, dan boleh ada <b>PERAN</b> (SKPD/ANGGARAN/ADMIN). File dibaca di komputer ini; PIN langsung dikirim ke database dan disimpan teracak, tidak ditampilkan. Username yang sudah ada akan diperbarui (PIN di-reset bila diisi).</div><div id="iHasil"></div></div>' +
@@ -2540,22 +2570,25 @@
       '<div class="kartu"><h2>Peta Satker → SKPD</h2><p>Setiap satker di file gaji (mis. SD, Puskesmas, Bagian) dipetakan ke SKPD pemilik anggaran. Ubah langsung di sheet <b>MAP_SATKER</b> pada spreadsheet bila ada satker baru.</p><button class="ke2" id="aPeta">Unduh peta satker</button></div>';
     var muatDaftar = function () {
       api('adminUsers').then(function (j) {
-        $('aDaftar').innerHTML = '<div class="tabel"><table><thead><tr><th>Username</th><th>SKPD</th><th>Peran</th><th>Aktif</th><th>Wajib ganti PIN</th><th>Login terakhir</th><th></th></tr></thead><tbody>' +
-          j.users.map(function (u) { return '<tr><td>' + esc(u.USERNAME) + '</td><td>' + esc(u.NAMA_SKPD) + '</td><td>' + esc(({ ADMIN:'Admin', SKPD:'Operator SKPD', ANGGARAN:'Anggaran Gaji', BPJS:'BPJS Kesehatan' })[u.ROLE] || u.ROLE) + '</td><td>' + (u.AKTIF ? 'Ya' : 'Tidak') + '</td><td>' + (u.WAJIB_GANTI ? 'Ya' : '') + '</td><td>' + esc(u.TERAKHIR_LOGIN) + '</td><td><button class="ke2 kecil aUbah" data-u="' + esc(u.USERNAME) + '">Ubah</button></td></tr>'; }).join('') + '</tbody></table></div>';
+        $('aDaftar').innerHTML = '<div class="tabel"><table><thead><tr><th>Username</th><th>SKPD</th><th>Peran</th><th>Email</th><th>Aktif</th><th>Wajib ganti PIN</th><th>Login terakhir</th><th></th></tr></thead><tbody>' +
+          j.users.map(function (u) { return '<tr><td>' + esc(u.USERNAME) + '</td><td>' + esc(u.NAMA_SKPD) + '</td><td>' + esc(({ ADMIN:'Admin', SKPD:'Operator SKPD', ANGGARAN:'Anggaran Gaji', BPJS:'BPJS Kesehatan' })[u.ROLE] || u.ROLE) + '</td><td>' + (u.EMAIL ? esc(u.EMAIL) : '<small>belum diisi</small>') + '</td><td>' + (u.AKTIF ? 'Ya' : 'Tidak') + '</td><td>' + (u.WAJIB_GANTI ? 'Ya' : '') + '</td><td>' + esc(u.TERAKHIR_LOGIN) + '</td><td><button class="ke2 kecil aUbah" data-u="' + esc(u.USERNAME) + '">Ubah</button></td></tr>'; }).join('') + '</tbody></table></div>';
         $('aDaftar').insertAdjacentHTML('afterbegin', '<div class="info">' + ['ADMIN','SKPD','ANGGARAN','BPJS'].map(function (r) { return ({ ADMIN:'Admin', SKPD:'Operator SKPD', ANGGARAN:'Anggaran Gaji', BPJS:'BPJS Kesehatan' })[r] + ' aktif: <b>' + j.users.filter(function (u) { return u.ROLE === r && u.AKTIF; }).length + '</b>'; }).join(' · ') + '</div>');
         $('aDaftar').querySelectorAll('.aUbah').forEach(function (b) { b.onclick = function () {
           var u = j.users.filter(function (x) { return String(x.USERNAME) === b.dataset.u; })[0]; if (!u) return;
-          $('aUser').value = u.USERNAME; $('aRole').value = u.ROLE; $('aAktif').value = u.AKTIF ? '1' : '0'; $('aPin').value = '';
+          $('aUser').value = u.USERNAME; $('aRole').value = u.ROLE; $('aAktif').value = u.AKTIF ? '1' : '0'; $('aPin').value = ''; $('aEmail').value = u.EMAIL || ''; $('aEmail').dataset.asal = u.USERNAME;
           if (!Array.from($('aSkpd').options).some(function (o) { return o.value === u.NAMA_SKPD; })) $('aSkpd').add(new Option(u.NAMA_SKPD, u.NAMA_SKPD));
           $('aSkpd').value = u.NAMA_SKPD; $('aRole').onchange(); $('aRole').focus(); window.scrollTo(0, 0); }; });
       }).catch(function (e) { pesan($('aDaftar'), 'galat', esc(e.message)); });
     };
-    api('daftarSkpd').then(function (j) { $('aSkpd').innerHTML = opsi(['BPKAD'].concat(j.skpd.filter(function (s) { return s !== 'BPKAD'; }))); });
+    $('lsRole').onchange = function () { $('lsSkpd').disabled = this.value === 'BPJS'; };
+    $('lsBuka').onclick = function () { mulaiLihat($('lsRole').value, $('lsSkpd').value); };
+    api('daftarSkpd').then(function (j) { $('lsSkpd').innerHTML = opsi(j.skpd); $('aSkpd').innerHTML = opsi(['BPKAD'].concat(j.skpd.filter(function (s) { return s !== 'BPKAD'; }))); });
     muatDaftar();
     $('aRole').onchange = function () { $('aSkpd').disabled = this.value === 'BPJS'; }; // akun BPJS bukan milik SKPD
     $('aSimpan').onclick = function () {
       var d = { USERNAME:$('aUser').value.trim().toLowerCase(), NAMA_SKPD:$('aRole').value === 'BPJS' ? 'BPJS KESEHATAN' : $('aSkpd').value, ROLE:$('aRole').value, PIN:$('aPin').value.trim(), AKTIF:$('aAktif').value === '1' };
-      jalan('Menyimpan…', api('adminSaveUser', { data:d })).then(function () { alert('Tersimpan.'); $('aPin').value = ''; muatDaftar(); });
+      var em = $('aEmail').value.trim(); if (em || $('aEmail').dataset.asal === d.USERNAME) d.EMAIL = em; // dikosongkan hanya bila akun itu sedang diubah lewat tombol Ubah
+      jalan('Menyimpan…', api('adminSaveUser', { data:d })).then(function () { alert('Tersimpan.'); $('aPin').value = ''; $('aEmail').value = ''; $('aEmail').dataset.asal = ''; muatDaftar(); });
     };
     $('kBuat').onclick = function () {
       if (!confirm('Buat akun Anggaran Gaji untuk semua SKPD yang belum punya?\n\nFile Excel berisi username dan PIN awal langsung terunduh. PIN hanya bisa dilihat di file itu, jadi simpan baik-baik.')) return;
@@ -2630,14 +2663,38 @@
       jalan('Masuk…', api('login', { username:$('lUser').value, pin:$('lPin').value })).then(function (j) { S.token = j.token; S.user = j.user; simpanSesi(); $('lPin').value = ''; tampil(); })
         .catch(function (e) { pesan($('lPesan'), 'galat', esc(e.message)); });
     };
+    var bukaLupa = function (on) { $('fLupa').classList.toggle('sembunyi', !on); $('fLogin').classList.toggle('sembunyi', on); $('bLupa').classList.toggle('sembunyi', on); $('kIsi').classList.add('sembunyi'); $('kKirim').textContent = 'Kirim kode';
+      $('kPesan').innerHTML = ''; $('lPesan').innerHTML = ''; ['kKode','kBaru','kUlang'].forEach(function (i) { $(i).value = ''; }); if (on) { $('kUser').value = $('lUser').value; $('kUser').focus(); } };
+    $('bLupa').onclick = function () { bukaLupa(true); }; $('kBatal').onclick = function () { bukaLupa(false); };
+    $('kKirim').onclick = function () {
+      if (!$('kUser').value.trim()) return pesan($('kPesan'), 'galat', 'Tulis username dulu.');
+      jalan('Mengirim kode…', api('lupaPin', { username:$('kUser').value })).then(function (j) { $('kIsi').classList.remove('sembunyi'); $('kKirim').textContent = 'Kirim ulang kode'; pesan($('kPesan'), 'info', esc(j.pesan)); $('kKode').focus(); }).catch(function (e) {
+        pesan($('kPesan'), 'galat', /SESI_HABIS|Sesi habis/.test(e.message) ? 'Fitur ini belum aktif. Hubungi admin BPKAD.' : esc(e.message)); });
+    };
+    $('fLupa').onsubmit = function (e) {
+      e.preventDefault(); if ($('kIsi').classList.contains('sembunyi')) return $('kKirim').onclick();
+      if (!/^\d{6}$/.test($('kKode').value.trim())) return pesan($('kPesan'), 'galat', 'Kode berisi 6 angka.');
+      if ($('kBaru').value !== $('kUlang').value) return pesan($('kPesan'), 'galat', 'PIN baru dan ulangan tidak sama.');
+      jalan('Menyimpan…', api('pinDariKode', { username:$('kUser').value, kode:$('kKode').value.trim(), newPin:$('kBaru').value })).then(function () { $('lUser').value = $('kUser').value; bukaLupa(false); $('lPin').value = ''; pesan($('lPesan'), 'info', 'PIN baru tersimpan. Silakan masuk dengan PIN baru.'); $('lPin').focus(); })
+        .catch(function (e) { pesan($('kPesan'), 'galat', esc(e.message)); });
+    };
     $('fGanti').onsubmit = function (e) {
       e.preventDefault();
+      var pin = !!S.user.WAJIB_GANTI, adaEmail = S.user.EMAIL !== undefined, email = $('gEmail').value.trim(), isiPin = $('gLama').value || $('gBaru').value || $('gUlang').value;
+      if (adaEmail) {
+        var bagian = email.split(/[,;\s]+/).filter(String);
+        if (!bagian.length) return pesan($('gPesan'), 'galat', 'Email wajib diisi.');
+        if (bagian.some(function (a) { return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a); })) return pesan($('gPesan'), 'galat', 'Alamat email tidak sah. Contoh: dinas@gmail.com');
+      }
+      var selesai = function (teks) { return function (j) { S.user = j.user; S.akunSaya = false; simpanSesi(); alert(teks); tampil(); }; }, gagal = function (e) { pesan($('gPesan'), 'galat', esc(e.message)); };
+      if (!pin && !isiPin) { if (adaEmail) jalan('Menyimpan…', api('setEmail', { email:email })).then(selesai('Email tersimpan.')).catch(gagal); return; }
+      if (!$('gLama').value || !$('gBaru').value) return pesan($('gPesan'), 'galat', 'Isi PIN lama dan PIN baru.');
       if ($('gBaru').value !== $('gUlang').value) return pesan($('gPesan'), 'galat', 'PIN baru dan ulangan tidak sama.');
-      jalan('Menyimpan…', api('changePin', { oldPin:$('gLama').value, newPin:$('gBaru').value })).then(function (j) { S.user = j.user; simpanSesi(); ['gLama','gBaru','gUlang'].forEach(function (i) { $(i).value = ''; }); alert('PIN berhasil diganti.'); tampil(); })
-        .catch(function (e) { pesan($('gPesan'), 'galat', esc(e.message)); });
+      jalan('Menyimpan…', api('changePin', Object.assign({ oldPin:$('gLama').value, newPin:$('gBaru').value }, adaEmail ? { email:email } : {}))).then(selesai(adaEmail ? 'PIN dan email tersimpan.' : 'PIN berhasil diganti.')).catch(gagal);
     };
-    $('bKeluar').onclick = function () { hapusSesi(); S.dasbor = null; tampil(); };
-    $('bGantiPin').onclick = function () { S.user.WAJIB_GANTI = true; tampil(); };
+    $('gBatal').onclick = function () { if (S.user && !S.user.WAJIB_GANTI && S.user.EMAIL !== '') { S.akunSaya = false; tampil(); } else $('bKeluar').onclick(); };
+    $('bKeluar').onclick = function () { if (S.user && S.user.LIHAT) return selesaiLihat(); S.akunSaya = false; hapusSesi(); S.dasbor = null; tampil(); };
+    $('bGantiPin').onclick = function () { S.akunSaya = true; tampil(); };
     bacaSesi(); tampil();
   }
   init();

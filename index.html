@@ -301,6 +301,7 @@
     .lg-nama { font-size:38px; } .lg-sub { font-size:16px; } .lg-langkah, .lg-modul, .lg-alur { display:none; } .lg-seni { height:110px; }
   }
 </style>
+<style>.lg-lupa{background:none!important;border:0;box-shadow:none!important;color:#1f6b52!important;font-weight:700;padding:8px 0!important;margin:4px 0;width:auto!important;text-decoration:underline;cursor:pointer}#fLupa button,#fGanti button{margin-top:8px}.lihatBar{position:sticky;top:0;z-index:30;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#fff3cd;color:#5c4400;border-bottom:2px solid #d9a420;padding:10px 24px}</style>
 </head>
 <body>
 <div id="muat" class="muat sembunyi"><div id="muatTeks">Memproses…</div></div>
@@ -334,7 +335,20 @@
         <button type="submit">Masuk</button>
       </form>
       <div id="lPesan"></div>
-      <div class="lg-catatan"><b>Lupa PIN atau belum punya akun?</b> Hubungi Admin SIPATUH di BPKAD Kabupaten Hulu Sungai Utara.<br>Data pegawai bersifat rahasia. Jangan bagikan PIN kepada siapa pun.</div>
+      <button type="button" class="lg-lupa" id="bLupa">Lupa PIN?</button>
+      <form id="fLupa" class="sembunyi">
+        <div class="info">Tulis username, lalu klik <b>Kirim kode</b>. Kode dikirim ke email yang terdaftar di akun itu.</div>
+        <label>Username <input id="kUser" autocomplete="username" placeholder="mis. disdik"></label>
+        <div id="kIsi" class="sembunyi">
+          <label>Kode dari email <input id="kKode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 angka"></label>
+          <label>PIN baru <input id="kBaru" type="password" autocomplete="new-password"></label>
+          <label>Ulangi PIN baru <input id="kUlang" type="password" autocomplete="new-password"></label>
+          <button type="submit" id="kSimpan">Simpan PIN baru</button>
+        </div>
+        <button type="button" class="ke2" id="kKirim">Kirim kode</button> <button type="button" class="ke2" id="kBatal">Kembali</button>
+        <div id="kPesan"></div>
+      </form>
+      <div class="lg-catatan"><b>Belum punya akun atau email tidak terdaftar?</b> Hubungi Admin SIPATUH di BPKAD Kabupaten Hulu Sungai Utara.<br>Data pegawai bersifat rahasia. Jangan bagikan PIN kepada siapa pun.</div>
       <div class="lg-kaki">© <span class="thn"></span> SIPATUH · <span id="namaInstansi"></span></div>
     </div></div>
   </div>
@@ -359,13 +373,14 @@
       </svg>
     </div>
     <div class="lg-kanan"><div class="lg-form">
-      <h2>Ganti PIN</h2>
-      <p>Login pertama atau PIN di-reset: PIN wajib diganti. Minimal 6 karakter dan tidak mudah ditebak.</p>
+      <h2 id="gJudul">Ganti PIN</h2>
+      <p id="gKet"></p>
       <form id="fGanti">
-        <label>PIN lama <input id="gLama" type="password" required></label>
-        <label>PIN baru <input id="gBaru" type="password" minlength="6" required></label>
-        <label>Ulangi PIN baru <input id="gUlang" type="password" minlength="6" required></label>
-        <button type="submit">Simpan PIN baru</button>
+        <label id="gEmailKotak">Email <input id="gEmail" type="text" inputmode="email" autocomplete="email" placeholder="mis. disdikhsu@gmail.com"></label>
+        <label class="gPin">PIN lama <input id="gLama" type="password" autocomplete="current-password"></label>
+        <label class="gPin">PIN baru <input id="gBaru" type="password" autocomplete="new-password"></label>
+        <label class="gPin">Ulangi PIN baru <input id="gUlang" type="password" autocomplete="new-password"></label>
+        <button type="submit">Simpan</button> <button type="button" class="ke2" id="gBatal">Kembali</button>
       </form>
       <div id="gPesan"></div>
     </div></div>
@@ -377,7 +392,7 @@
   <aside class="samping" aria-label="Menu">
     <div class="merk"><div class="lambang" id="lambangAtas"><span>HSU</span></div><div><div class="kecil">BPKAD KAB. HSU</div><div class="app">SIPATUH</div></div></div>
     <nav id="tab"></nav>
-    <div class="kaki-samping"><span class="inisial" id="hInisial"></span><b id="hUser"></b><span id="hPeran"></span><div class="tombol2"><button id="bGantiPin">Ganti PIN</button><button id="bKeluar">Keluar</button></div></div>
+    <div class="kaki-samping"><span class="inisial" id="hInisial"></span><b id="hUser"></b><span id="hPeran"></span><div class="tombol2"><button id="bGantiPin">Akun Saya</button><button id="bKeluar">Keluar</button></div></div>
   </aside>
   <div class="latar-gelap" id="latarGelap"></div>
   <div class="kanan">
@@ -394,6 +409,6 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="config.js"></script>
 <script src="hitung.js"></script>
-<script src="app.js?v=2.7b"></script>
+<script src="app.js?v=2.8"></script>
 </body>
 </html>
