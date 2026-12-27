@@ -307,7 +307,7 @@
     document.querySelectorAll('.gPin').forEach(function (e) { e.style.display = wajib && !pin ? 'none' : ''; });
     $('gEmailKotak').style.display = adaEmail ? '' : 'none'; $('gEmail').value = S.user.EMAIL || '';
     $('gBatal').textContent = wajib ? 'Keluar' : 'Kembali';
-    ['gLama','gBaru','gUlang'].forEach(function (i) { $(i).value = ''; });
+    ['gLama','gBaru','gUlang'].forEach(function (i) { $(i).value = ''; $(i).disabled = wajib && !pin; });
   }
   function tampil() {
     ['vLogin','vGanti','vUtama'].forEach(function (v) { $(v).classList.add('sembunyi'); });
@@ -2680,7 +2680,7 @@
     };
     $('fGanti').onsubmit = function (e) {
       e.preventDefault();
-      var pin = !!S.user.WAJIB_GANTI, adaEmail = S.user.EMAIL !== undefined, email = $('gEmail').value.trim(), isiPin = $('gLama').value || $('gBaru').value || $('gUlang').value;
+      var pin = !!S.user.WAJIB_GANTI, adaEmail = S.user.EMAIL !== undefined, email = $('gEmail').value.trim(), emSaja = !pin && S.user.EMAIL === '', isiPin = !emSaja && ($('gBaru').value || $('gUlang').value); // PIN lama saja diabaikan: bisa terisi sendiri oleh browser
       if (adaEmail) {
         var bagian = email.split(/[,;\s]+/).filter(String);
         if (!bagian.length) return pesan($('gPesan'), 'galat', 'Email wajib diisi.');
