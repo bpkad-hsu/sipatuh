@@ -2113,9 +2113,12 @@
       if (TOTB && TOTB.tahun === tahun) return Promise.resolve();
       var hasil = { tahun:tahun, g:{}, t:{} };
       $('anInfo').innerHTML = '<div class="info" style="margin-top:8px">Mencari bulan gaji & TPP terbesar…</div>';
+      // getRekapGaji: [ASN, SATKER, PEGAWAI, KOTOR, …]; satker diterjemahkan ke nama SKPD lewat peta.
+      var peta = api('getMap').then(function (j) { var o = {}; (j.map || []).forEach(function (r) { o[normalTeks(r[0])] = String(r[1]); }); return o; });
       return Promise.all(g.map(function (m) {
-        return api('getRekapGaji', { tahun:tahun, bulan:m, jenis:'INDUK' }).then(function (j) {
-          var o = hasil.g[m] = {}; (j.rows || []).forEach(function (r) { var k = String(r[0]); o[k] = (o[k] || 0) + (Number(r[3]) || 0); });
+        return Promise.all([api('getRekapGaji', { tahun:tahun, bulan:m, jenis:'INDUK' }), peta]).then(function (x) {
+          if (!(x[0].rows || []).length) return;   // salinan SIMGAJI bulan itu belum ada: tanpa angka, bukan 0
+          var o = hasil.g[m] = {}; x[0].rows.forEach(function (r) { var k = x[1][normalTeks(r[1])] || String(r[1]); o[k] = (o[k] || 0) + (Number(r[3]) || 0); });
         }).catch(function () {});
       }).concat(t.map(function (m) {
         return api('getTpp', { tahun:tahun, bulan:m, jenis:'TPP' }).then(function (j) {
@@ -2302,8 +2305,8 @@
   /* ---------- LAPORAN TPP (khusus BPKAD): gabungan, Data TPP, pencocokan gaji SIPD, format upload ---------- */
   function vLaporan() {
     $('aksiHal').innerHTML = '<button class="ke2 kecil" id="lapTab">Buka di tab baru</button>';
-    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.9h&tahun=' + S.tahun, '_blank'); };
-    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.9h&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.9i&tahun=' + S.tahun, '_blank'); };
+    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.9i&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
   }
 
   /* ---------- BPJS 4% (khusus BPKAD, permintaan Vard 27 Des 2026) ----------
@@ -2341,7 +2344,7 @@
       S.bpjsBagian = k;
       document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.classList.toggle('aktif', b.dataset.b === k); });
       if (k === 'b4') return vBpjs4();
-      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.9h&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.9i&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
     }
     document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.onclick = function () { buka(b.dataset.b); }; });
     buka(S.bpjsBagian || 'lap');
