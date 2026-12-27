@@ -516,6 +516,8 @@
     return { G:G, tanpa:Object.keys(tanpa) };
   }
   function namaKd(k) { return KD_NAMA[k] || (k === '???' ? 'KODE SKPD BELUM DIKENAL' : k); }
+  /** Simpan buku ExcelJS; hasil rumus ikut disimpan (rumus.js) supaya angka tampil walau dibuka tanpa Enable Editing. */
+  function tulisExcel(wb) { if (window.isiRumus) window.isiRumus(wb); return wb.xlsx.writeBuffer(); }
   /** JSZip untuk membungkus beberapa file jadi satu .zip (dimuat saat dibutuhkan). */
   var URL_JSZIP = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
   function muatSkrip(url, nama) {
@@ -589,7 +591,7 @@
             baris, ['', '', 'TOTAL', t[0], Math.round(t[1]), Math.round(t[2]), Math.round(t[3])]);
         }
       });
-      return wb.xlsx.writeBuffer().then(function (buf) { return { nama:namaFile, data:buf }; });
+      return tulisExcel(wb).then(function (buf) { return { nama:namaFile, data:buf }; });
     });
   }
 
@@ -1558,7 +1560,7 @@
             ket:g || !bulanGaji ? '' : diLain[nip] && diLain[nip] !== sk ? 'Gaji ' + BULAN[bulanGaji] + ' tercatat di ' + diLain[nip] + ' (pindahan/Plt?). Isi 0 bila tidak dapat TPP dari SKPD ini.' : 'Tidak ada di gaji ' + BULAN[bulanGaji] + ' SKPD ini (pensiun/pindah?). Isi 0 bila tidak dapat TPP.' }); });
         Object.keys(d.gaji).sort(function (a, b) { return d.gaji[a].nama.localeCompare(d.gaji[b].nama); }).forEach(function (nip, i) { if (d.ada[nip]) return; var g = d.gaji[nip];
           peg.push({ nip:nip, nama:g.nama, satker:g.satker, asn:g.asn, jab:jabatan[nip], gol:g.gol, nilai:0, pph:null, batas:g.batas, _u:100000 + i, ket:'BARU: ada di gaji ' + BULAN[bulanGaji] + ', belum ada di TPP ' + (BULAN[prev] || '') + '. Isi nilai TPP (0 bila tidak dapat).' }); });
-        return bukuTpp(Ex, sk, bln, S.tahun, kelompokTpp(sk, peg), catatan, true).then(function (wb) { return wb.xlsx.writeBuffer(); }).then(function (buf) { berkas.push({ nama:namaBerkasTpp(sk, bln, S.tahun), data:buf, n:peg.length }); });
+        return bukuTpp(Ex, sk, bln, S.tahun, kelompokTpp(sk, peg), catatan, true).then(function (wb) { return tulisExcel(wb); }).then(function (buf) { berkas.push({ nama:namaBerkasTpp(sk, bln, S.tahun), data:buf, n:peg.length }); });
       }); }, Promise.resolve()); }).then(function () {
         if (berkas.length === 1) simpanBlob(new Blob([berkas[0].data], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), berkas[0].nama);
         else return unduhZip(berkas, 'Template_TPP_semua_SKPD_' + BULAN[bln] + '_' + S.tahun + '.zip');
@@ -1585,7 +1587,7 @@
         (perSk[r.skpd] = perSk[r.skpd] || []).push({ nip:r.nip, nama:r.nama, satker:q.satker || '', jab:jabatan[r.nip], gol:q.gol || '', asn:r.asn === 'P3K' ? 'P3K' : 'PNS', nilai:r.nilai, pph:r.pph || 0, rinci:r.rinci || null, batas:q.batas === undefined ? 12000000 : q.batas, bpjsTetap:r.bpjs, _u:i, ket:r.ketFile || '' }); });
       var nama = Object.keys(perSk).filter(Boolean);
       return nama.reduce(function (pr, sk) { return pr.then(function () {
-        return bukuTpp(Ex, sk, R.bln, S.tahun, kelompokTpp(sk, perSk[sk]), R.catatan || ('File lengkap dari SIPATUH: PPh 21 sudah dihitung (' + ({ TER:'TER digabung gaji', GOL:'tarif golongan', FILE:'angka file' })[R.mode] + ').'), false).then(function (wb) { return wb.xlsx.writeBuffer(); }).then(function (buf) { berkas.push({ nama:namaBerkasTpp(sk, R.bln, S.tahun, '_lengkap'), data:buf }); });
+        return bukuTpp(Ex, sk, R.bln, S.tahun, kelompokTpp(sk, perSk[sk]), R.catatan || ('File lengkap dari SIPATUH: PPh 21 sudah dihitung (' + ({ TER:'TER digabung gaji', GOL:'tarif golongan', FILE:'angka file' })[R.mode] + ').'), false).then(function (wb) { return tulisExcel(wb); }).then(function (buf) { berkas.push({ nama:namaBerkasTpp(sk, R.bln, S.tahun, '_lengkap'), data:buf }); });
       }); }, Promise.resolve()).then(function () {
         if (berkas.length === 1) simpanBlob(new Blob([berkas[0].data], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), berkas[0].nama);
         else return unduhZip(berkas, 'TPP_lengkap_semua_SKPD_' + BULAN[R.bln] + '_' + S.tahun + '.zip');
@@ -1663,7 +1665,7 @@
         (perSk[r.skpd] = perSk[r.skpd] || []).push({ nip:r.nip, nama:r.nama, satker:q.satker || '', jab:jabatan[r.nip], gol:q.gol || '', asn:r.asn === 'P3K' ? 'P3K' : 'PNS', nilai:r.nilai, pph:r.pph || 0, bpjs:r.bpjs || 0, rinci:r.rinci || null, _u:i }); });
       return Object.keys(perSk).filter(Boolean).reduce(function (pr, sk) { return pr.then(function () {
         var gr = kelompokTpp(sk, perSk[sk]).filter(function (s) { return s.rows.length; }); gr.forEach(function (s) { s.satker = false; });
-        return bukuTandaTerima(Ex, sk, bln, S.tahun, gr).then(function (wb) { return wb.xlsx.writeBuffer(); }).then(function (buf) { berkas.push({ nama:'Tanda_Terima_TPP_' + sk.replace(/[^A-Za-z0-9&]+/g, '_') + '_' + BULAN[bln] + '_' + S.tahun + '.xlsx', data:buf }); });
+        return bukuTandaTerima(Ex, sk, bln, S.tahun, gr).then(function (wb) { return tulisExcel(wb); }).then(function (buf) { berkas.push({ nama:'Tanda_Terima_TPP_' + sk.replace(/[^A-Za-z0-9&]+/g, '_') + '_' + BULAN[bln] + '_' + S.tahun + '.xlsx', data:buf }); });
       }); }, Promise.resolve()).then(function () {
         if (berkas.length === 1) simpanBlob(new Blob([berkas[0].data], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), berkas[0].nama);
         else return unduhZip(berkas, 'Tanda_Terima_TPP_semua_SKPD_' + BULAN[bln] + '_' + S.tahun + '.zip');
@@ -2300,8 +2302,8 @@
   /* ---------- LAPORAN TPP (khusus BPKAD): gabungan, Data TPP, pencocokan gaji SIPD, format upload ---------- */
   function vLaporan() {
     $('aksiHal').innerHTML = '<button class="ke2 kecil" id="lapTab">Buka di tab baru</button>';
-    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.9&tahun=' + S.tahun, '_blank'); };
-    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.9&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.9g&tahun=' + S.tahun, '_blank'); };
+    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.9g&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
   }
 
   /* ---------- BPJS 4% (khusus BPKAD, permintaan Vard 27 Des 2026) ----------
@@ -2339,7 +2341,7 @@
       S.bpjsBagian = k;
       document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.classList.toggle('aktif', b.dataset.b === k); });
       if (k === 'b4') return vBpjs4();
-      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.9&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.9g&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
     }
     document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.onclick = function () { buka(b.dataset.b); }; });
     buka(S.bpjsBagian || 'lap');
@@ -2483,9 +2485,9 @@
         R.columns = [{ width:6 }, { width:16 }, { width:40 }, { width:10 }, { width:18 }, { width:20 }];
         var judul = function (r, teks, uk, warna) { R.mergeCells(r, 1, r, 6); var c = R.getCell(r, 1); c.value = teks; c.font = { bold:true, size:uk, color:{ argb:warna || HIJAU } }; c.alignment = { horizontal:'center' }; };
         judul(1, 'PEMERINTAH KABUPATEN HULU SUNGAI UTARA', 11, 'FF333333'); judul(2, 'BADAN PENGELOLAAN KEUANGAN DAN ASET DAERAH', 11, 'FF333333');
-        judul(3, 'REKAPITULASI PEMBAYARAN IURAN BPJS KESEHATAN 4% (BAGIAN PEMERINTAH DAERAH)', 13); judul(4, 'TAHUN ANGGARAN ' + t + ' · ' + judulKecil, 10, 'FF666666');
+        judul(3, (tglBayar ? 'REKAPITULASI PEMBAYARAN' : 'USULAN TAGIHAN') + ' IURAN BPJS KESEHATAN 4% (BAGIAN PEMERINTAH DAERAH)', 13); judul(4, 'TAHUN ANGGARAN ' + t + ' · ' + judulKecil, 10, 'FF666666');
         R.getRow(5).height = 6; for (var c = 1; c <= 6; c++) R.getCell(5, c).border = { bottom:{ style:'medium', color:{ argb:EMAS } } };
-        var r = 7, subtot = [];
+        var r = 7, subtot = [], jml = function (l, k) { return l.reduce(function (s, x) { return s + (Number(x[k]) || 0); }, 0); }; // hasil rumus ikut disimpan supaya total tampil walau Excel dibuka tanpa Enable Editing
         ['PNS', 'PPPK'].forEach(function (asn) {
           var gs = grup.filter(function (g) { return g.asn === asn; }); if (!gs.length) return;
           R.mergeCells(r, 1, r, 6); var h = R.getCell(r, 1); h.value = asn === 'PNS' ? 'A. PNS DAN CPNS' : 'B. PPPK'; h.font = { bold:true, size:11, color:{ argb:HIJAU } }; r++;
@@ -2494,11 +2496,11 @@
           var a = r;
           gs.forEach(function (g, i) { R.getRow(r).values = [i + 1, NB(g.bulan) + ' ' + t, g.uraian, nSk(g), g.nilai, { formula:'E' + r + '*4', result:g.empat }];
             R.getRow(r).eachCell({ includeEmpty:true }, function (c, k) { c.border = kotak; c.font = { size:10 }; if (k >= 5) c.numFmt = '#,##0'; if (k === 1 || k === 4) c.alignment = { horizontal:'center' }; if (i % 2) c.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:'FFF7FAF8' } }; }); r++; });
-          R.getRow(r).values = ['', 'JUMLAH ' + (asn === 'PNS' ? 'PNS & CPNS' : 'PPPK'), '', '', { formula:'SUM(E' + a + ':E' + (r - 1) + ')' }, { formula:'SUM(F' + a + ':F' + (r - 1) + ')' }];
+          R.getRow(r).values = ['', 'JUMLAH ' + (asn === 'PNS' ? 'PNS & CPNS' : 'PPPK'), '', '', { formula:'SUM(E' + a + ':E' + (r - 1) + ')', result:jml(gs, 'nilai') }, { formula:'SUM(F' + a + ':F' + (r - 1) + ')', result:jml(gs, 'empat') }];
           R.mergeCells(r, 2, r, 4); R.getRow(r).eachCell({ includeEmpty:true }, function (c, k) { c.border = kotak; c.font = { bold:true, size:10 }; c.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:MUDA } }; if (k >= 5) c.numFmt = '#,##0'; });
           subtot.push(r); r += 2;
         });
-        R.mergeCells(r, 1, r, 4); R.getCell(r, 1).value = 'TOTAL IURAN 4% YANG DIBAYAR'; R.getCell(r, 5).value = { formula:subtot.map(function (x) { return 'E' + x; }).join('+') }; R.getCell(r, 6).value = { formula:subtot.map(function (x) { return 'F' + x; }).join('+') };
+        R.mergeCells(r, 1, r, 4); R.getCell(r, 1).value = 'TOTAL IURAN 4% YANG ' + (tglBayar ? 'DIBAYAR' : 'DIUSULKAN'); R.getCell(r, 5).value = { formula:subtot.map(function (x) { return 'E' + x; }).join('+'), result:jml(grup, 'nilai') }; R.getCell(r, 6).value = { formula:subtot.map(function (x) { return 'F' + x; }).join('+'), result:jml(grup, 'empat') };
         for (c = 1; c <= 6; c++) { var z = R.getCell(r, c); z.font = { bold:true, size:11, color:{ argb:'FFFFFFFF' } }; z.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:HIJAU } }; z.border = kotak; if (c >= 5) z.numFmt = '#,##0'; }
         R.getRow(r).height = 22; r += 2;
         R.mergeCells(r, 1, r, 6); R.getCell(r, 1).value = 'Iuran 4% = iuran 1% x 4. Sumber: data TPP & gaji SIPATUH' + (cs ? ', dicek silang dengan data setoran BPJS' : '') + '. Gaji induk tidak termasuk. Dibuat ' + new Date().toLocaleString('id-ID') + (tglBayar ? ' · ditandai dibayar ' + tglBayar : '') + '.';
@@ -2514,7 +2516,7 @@
             if (cs && (x.status === 'BELUM SETOR' || x.status === 'BEDA')) c.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:'FFFDECEA' } }; });
         });
         var akhir = items.length + 1, tr = akhir + 1;
-        D.getRow(tr).values = ['TOTAL', '', '', '', '', '', { formula:'SUM(G2:G' + akhir + ')' }, { formula:'SUM(H2:H' + akhir + ')' }].concat(cs ? [{ formula:'SUM(I2:I' + akhir + ')' }, ''] : []);
+        D.getRow(tr).values = ['TOTAL', '', '', '', '', '', { formula:'SUM(G2:G' + akhir + ')', result:jml(items, 'nilai') }, { formula:'SUM(H2:H' + akhir + ')', result:jml(items, 'nilai') * 4 }].concat(cs ? [{ formula:'SUM(I2:I' + akhir + ')', result:jml(items, 'setoran') }, ''] : []);
         D.mergeCells(tr, 1, tr, 6); D.getRow(tr).eachCell({ includeEmpty:true }, function (c, k) { c.border = kotak; c.font = { bold:true }; c.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:MUDA } }; if (k >= 7) c.numFmt = '#,##0'; });
         D.autoFilter = { from:'A1', to:{ row:akhir, column:kol.length } };
         [6, 13, 16, 26, 36, 10, 16, 16, 17, 16].slice(0, kol.length).forEach(function (w, i) { D.getColumn(i + 1).width = w; });
@@ -2533,7 +2535,7 @@
         }
         var bl = {}; items.forEach(function (x) { bl[x.bulan] = 1; }); var bs = Object.keys(bl).map(Number).sort(function (a, b) { return a - b; });
         var nama = 'Tagihan_BPJS_4persen_' + t + '_' + NB(bs[0]) + (bs.length > 1 ? '-' + NB(bs[bs.length - 1]) : '') + (tglBayar ? '_dibayar_' + tglBayar : '') + '.xlsx';
-        return wb.xlsx.writeBuffer().then(function (buf) { simpanBlob(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nama); });
+        return tulisExcel(wb).then(function (buf) { simpanBlob(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nama); });
       }).catch(function (e) { alert(e.message || e); });
     }
   }

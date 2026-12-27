@@ -201,7 +201,8 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="tpp-core.js?v=2.8"></script>
+<script src="rumus.js?v=2.9g"></script>
+<script src="tpp-core.js?v=2.9g"></script>
 <script>
 (function(){
 'use strict';
@@ -290,8 +291,8 @@ const msg = (cls, html) => `<div class="msg ${cls}">${html}</div>`;
 const tiles = arr => '<div class="tiles">' + arr.map(([k, v]) => `<div class="tile"><div class="k">${esc(k)}</div><div class="v">${v}</div></div>`).join('') + '</div>';
 const det = (title, html, open) => `<details${open ? ' open' : ''}><summary>${title}</summary>${html}</details>`;
 const readBuf = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsArrayBuffer(f); });
-function download(buf, name) {
-  const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+function download(buf, name, tipe) {
+  const blob = new Blob([buf], { type: tipe || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
@@ -386,6 +387,15 @@ document.addEventListener('click', e => { const g = e.target.closest('[data-gant
 const KUNCI_PREV = { gabPrev: 'GAB', dataTpl: 'DATA', pnsTpl: 'PNSGAJI', p3kTpl: 'P3KGAJI', fmtPns: 'FMTPNS', fmtP3k: 'FMTP3K' };
 const b64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = t => { const s = atob(t), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
+// Laporan yang tersimpan dari versi lama berisi rumus tanpa hasil (tampak kosong di HP / pratinjau email): hasilnya diisi saat diunduh, isi lain tetap.
+async function lengkapi(kunci, buf) {
+  if (!['DATA', 'PNSGAJI', 'P3KGAJI'].includes(kunci)) return buf;
+  try {
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); let kosong = false;
+    wb.eachSheet(w => w.eachRow(r => r.eachCell(c => { const v = c.value; if (v && typeof v === 'object' && ('formula' in v || 'sharedFormula' in v) && (v.result === undefined || v.result === null)) kosong = true; })));
+    if (!kosong) return buf; isiRumus(wb); return await wb.xlsx.writeBuffer();
+  } catch (e) { console.warn('lengkapi', e); return buf; }
+}
 const blnLalu = p => p.m > 1 ? { y: p.y, m: p.m - 1 } : { y: p.y - 1, m: 12 };
 const simpanStatus = {};
 async function simpanHasil(kunci, name, buffer, q, akhiran, jenis) {
@@ -411,9 +421,29 @@ async function muatArsip() {
     if (ke !== arsipKe) return; const peta = Object.fromEntries(hasil), baris = ARSIP.map(([k, a, label, tahap]) => ({ k, a, label, tahap, f: (peta[a] || []).find(x => x.kunci === k) }));
     if (!baris.some(x => x.f)) { el.innerHTML = msg('warn', `Belum ada file laporan ${p.M} ${p.y} yang tersimpan. File tersimpan otomatis setiap kali tahap 1–4 dijalankan.`); return; }
     el.innerHTML = '<div class="tblwrap"><table><thead><tr><th>Laporan</th><th>Nama file</th><th>Disimpan</th><th></th></tr></thead><tbody>' + baris.map((x, i) => `<tr><td><b>${x.label}</b></td><td>${x.f ? esc(x.f.nama) : '<span style="color:var(--mute)">belum ada, jalankan ' + (MODE_BPJS ? 'tahap 1–4 di menu Laporan TPP' : x.tahap) + '</span>'}</td><td>${x.f ? esc(x.f.waktu) : '–'}</td><td>${x.f ? `<button class="btn sec" data-arsip="${i}">Unduh</button>` : ''}</td></tr>`).join('') + '</tbody></table></div>';
+    if (!MODE_BPJS) { el.insertAdjacentHTML('beforeend', `<div class="row" style="margin-top:12px">${dlBtn('arsipZip', 'Unduh semua (ZIP)')}</div>`); $('#arsipZip').onclick = e => unduhZip(e.target, p); }
     el.querySelectorAll('[data-arsip]').forEach(b => b.onclick = async () => { const x = baris[Number(b.dataset.arsip)]; b.disabled = true; b.textContent = 'Mengambil…';
-      try { const g = await api('getLaporan', { tahun: p.y, bulan: p.m, jenis: j + x.a, kunci: x.k }); download(unb64(g.data), g.nama); b.textContent = 'Unduh'; } catch (e) { alert(e.message); b.textContent = 'Unduh'; } b.disabled = false; });
+      try { const g = await api('getLaporan', { tahun: p.y, bulan: p.m, jenis: j + x.a, kunci: x.k }); download(await lengkapi(x.k, unb64(g.data)), g.nama); b.textContent = 'Unduh'; } catch (e) { alert(e.message); b.textContent = 'Unduh'; } b.disabled = false; });
   } catch (e) { if (ke === arsipKe) el.innerHTML = msg('bad', 'Arsip tidak bisa dibuka: ' + esc(e.message)); }
+}
+// Semua file laporan satu periode dalam satu ZIP, susunan folder sama dengan arsip BPKAD: <BULAN>/DATA dan <BULAN>/FORMAT UPLOAD.
+// Periode gabungan: folder tiap bulan yang digabung + folder GABUNGAN.
+async function unduhZip(btn, p) {
+  const teks = btn.textContent, jB = $('#jns').value, FMT = [['FMTPNS', 'FORMAT UPLOAD'], ['FMTP3K', 'FORMAT UPLOAD']], ISI = [['DATA', 'DATA'], ['PNSGAJI', 'DATA'], ['P3KGAJI', 'DATA'], ...FMT];
+  btn.disabled = true; btn.textContent = 'Menyiapkan ZIP…';
+  try {
+    const daftar = async (m, jenis) => (await api('listLaporan', { tahun: p.y, bulan: m, jenis })).files || [], ambil = [], kurang = [];
+    for (const m of p.ms) { const d = await daftar(m, jB), B = T.MONTHS[m - 1];
+      for (const [kunci, sub] of ISI) d.some(x => x.kunci === kunci) ? ambil.push({ m, jenis: jB, kunci, folder: `${B}/${sub}` }) : kurang.push(`${B}: ${ARSIP_SEMUA.find(x => x[0] === kunci)[2]}`); }
+    if (p.gab) { const jG = jnsSimpan(p), d = await daftar(p.m, jG), G = 'GABUNGAN ' + p.ms.map(m => T.MONTHS[m - 1]).join(' + ');
+      for (const [kunci, sub] of ISI) d.some(x => x.kunci === kunci) ? ambil.push({ m: p.m, jenis: jG, kunci, folder: `${G}/${sub}` }) : kurang.push(`${G}: ${ARSIP_SEMUA.find(x => x[0] === kunci)[2]}`); }
+    if (!ambil.length) throw new Error('Belum ada file yang tersimpan untuk periode ini.');
+    if (kurang.length && !confirm('Belum lengkap, file ini belum ada:\n- ' + kurang.join('\n- ') + '\n\nTetap unduh yang ada?')) return;
+    const z = new JSZip();
+    for (let i = 0; i < ambil.length; i++) { const a = ambil[i]; btn.textContent = `Mengambil file ${i + 1} dari ${ambil.length}…`;
+      const g = await api('getLaporan', { tahun: p.y, bulan: a.m, jenis: a.jenis, kunci: a.kunci }); z.file(`${a.folder}/${g.nama}`, await lengkapi(a.kunci, unb64(g.data))); }
+    download(await z.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' }), `LAPORAN_TPP_${p.M}_${p.y}.zip`, 'application/zip');
+  } catch (e) { alert('ZIP tidak dibuat: ' + e.message); } finally { btn.disabled = false; btn.textContent = teks; }
 }
 $('#arsipBox').addEventListener('toggle', () => { if ($('#arsipBox').open) muatArsip(); });
 let muatKe = 0;
@@ -722,8 +752,12 @@ async function run4() {
     : msg('ok', `Cek per pegawai lolos: semua NIP 18 angka, tidak ganda, ada di data gaji ${esc(T.MONTHS[gj.bulan - 1] || '')}/bulan sebelumnya dengan jenis ASN yang sesuai, dan angka pajak masuk akal.`);
   h = '<h3>Cek sebelum dikirim ke kementerian</h3>' + cekHtml + h;
   h += '<div class="simpan-info"></div>' + msg('info', 'Laporan untuk BPJS bisa dibuat di menu <b>BPJS</b>, bagian <b>Laporan TPP untuk BPJS</b>, dari data yang sama dengan laporan ini. Buka menu itu lalu klik <b>Olah laporan</b>.');
+  h += '<div class="row" style="margin:12px 0">' + dlBtn('dl4Z', 'Unduh semua (ZIP): DATA dan FORMAT UPLOAD') + '</div>';
   $('#out4').innerHTML = h;
-  for (const o of out) { $('#dl4' + o.k).onclick = () => { if (masalah.length && !confirm(masalah.length + ' baris MERAH (NIP/angka salah). Laporan ke kementerian tidak boleh salah.\n\nTetap unduh?')) return; download(o.res.buffer, o.name); }; simpanHasil(o.k === 'PNS' ? 'FMTPNS' : 'FMTP3K', o.name, o.res.buffer); }
+  const simpan = [], pz = per();
+  for (const o of out) { $('#dl4' + o.k).onclick = () => { if (masalah.length && !confirm(masalah.length + ' baris MERAH (NIP/angka salah). Laporan ke kementerian tidak boleh salah.\n\nTetap unduh?')) return; download(o.res.buffer, o.name); }; simpan.push(simpanHasil(o.k === 'PNS' ? 'FMTPNS' : 'FMTP3K', o.name, o.res.buffer)); }
+  $('#dl4Z').disabled = true; Promise.all(simpan).then(() => { const b = $('#dl4Z'); if (!b || !['FMTPNS', 'FMTP3K'].every(k => simpanStatus[k] === 'ok')) return; b.disabled = false; // aktif setelah tersimpan
+    b.onclick = () => { if (masalah.length && !confirm(masalah.length + ' baris MERAH (NIP/angka salah). Laporan ke kementerian tidak boleh salah.\n\nTetap unduh?')) return; unduhZip(b, pz); }; });
   finish(4);
 }
 $('#run4').onclick = () => busy(4, run4);
@@ -735,11 +769,11 @@ async function siapGab(ke) { // semua bulan sudah selesai sampai tahap 4?
   $('#gabKlik').classList.remove('hide'); document.documentElement.classList.add('gabcepat'); $('#run6').disabled = true; el.innerHTML = '<p class="hint">⏳ Memeriksa laporan bulanan…</p>';
   try {
     const d = await Promise.all(p.ms.map(m => daftarLap({ y: p.y, m }, jns))), lama = await daftarLap(p, jnsSimpan(p)); if (ke !== muatKe) return true;
-    const butuh = ['GAB', 'PNSGAJI', 'P3KGAJI', 'FMTPNS', 'FMTP3K'], belum = p.ms.filter((m, i) => butuh.some(k => !d[i].some(x => x.kunci === k)));
+    const butuh = ['GAB', 'DATA', 'PNSGAJI', 'P3KGAJI', 'FMTPNS', 'FMTP3K'], belum = p.ms.filter((m, i) => butuh.some(k => !d[i].some(x => x.kunci === k)));
     if (belum.length) { document.documentElement.classList.remove('gabcepat'); el.innerHTML = msg('warn', `Laporan <b>${belum.map(namaBln).join(' dan ')}</b> belum selesai sampai tahap 4, jadi belum bisa digabung sekali klik. Selesaikan dulu laporan bulan itu, atau kerjakan tahap 1–4 di bawah.`); return false; }
     const f = lama.find(x => x.kunci === 'FMTPNS');
     el.innerHTML = msg('ok', `Laporan ${p.ms.map(namaBln).join(' dan ')} sudah selesai semua, siap digabung.`) + (f ? `<p class="hint">Gabungan ini pernah dibuat ${esc(f.waktu)}; filenya ada di <b>Arsip laporan</b> di atas. Klik lagi hanya kalau laporan bulanannya berubah.</p>` : '')
-      + '<p class="hint"><a href="#" id="gabCara">Pakai cara lengkap tahap 1–4</a> (hanya kalau perlu Data TPP gabungan)</p>';
+      + '<p class="hint"><a href="#" id="gabCara">Pakai cara lengkap tahap 1–4</a> (hanya kalau ingin memilih filenya sendiri)</p>';
     $('#gabCara').onclick = e => { e.preventDefault(); gabLengkap = true; muatBulanLalu(); };
     $('#run6').disabled = false; return true;
   } catch (e) { if (ke === muatKe) { document.documentElement.classList.remove('gabcepat'); el.innerHTML = msg('bad', 'Laporan bulanan tidak bisa diperiksa: ' + esc(e.message)); } return false; }
@@ -747,11 +781,14 @@ async function siapGab(ke) { // semua bulan sudah selesai sampai tahap 4?
 async function run6() {
   const p = per(), ke = muatKe, jns = $('#jns').value, sm = (l, c) => l.reduce((a, x) => a + (x[c] || 0), 0), akhir = p.ms[p.ms.length - 1];
   const ambil = async (m, kunci) => { const g = await api('getLaporan', { tahun: p.y, bulan: m, jenis: jns, kunci }); return unb64(g.data); };
-  const grup = new Map(), total = [], perKind = { PNS: new Map(), P3K: new Map() }, urut = { PNS: [], P3K: [] }, lepas = []; // lepas: ada TPP, tetapi waktu itu tidak ada di tarikan gaji SIPD bulannya
+  const grup = new Map(), total = [], perKind = { PNS: new Map(), P3K: new Map() }, urut = { PNS: [], P3K: [] }, gajiBuf = { PNS: [], P3K: [] }, sp2d = new Map(), lepas = []; let dataTpl = null; // lepas: ada TPP, tetapi waktu itu tidak ada di tarikan gaji SIPD bulannya
   for (const m of p.ms.slice().reverse()) { // bulan terakhir dulu, supaya urutan pegawai mengikuti SIPD terbaru
-    const gab = T.readGabunganWb(await T.loadWb(await ambil(m, 'GAB')));
+    const gab = T.readGabunganWb(await T.loadWb(await ambil(m, 'GAB'))), dt = await ambil(m, 'DATA'); if (!dataTpl) dataTpl = dt;
+    T.bacaSp2dTersimpan(await T.loadWb(dt)).forEach((v, L) => { // SP2D per SKPD dijumlah; kosong kalau salah satu bulan ada TPP tanpa SP2D
+      const y = sp2d.get(L) || { bruto: 0, potongan: 0, neto: 0, n: 0, kurang: false };
+      if (v) { y.bruto += v.bruto; y.potongan += v.potongan; y.neto += v.neto; y.n++; } else if ([...gab.PNS, ...gab.P3K].some(x => x.skpd === L && x.bruto)) y.kurang = true; sp2d.set(L, y); });
     for (const k of ['PNS', 'P3K']) {
-      const buf = await ambil(m, k + 'GAJI'), { nama, tpp } = await T.readSipdNama(buf, k), baris = await T.readPencocokanRows(buf);
+      const buf = await ambil(m, k + 'GAJI'); gajiBuf[k].push(buf); const { nama, tpp } = await T.readSipdNama(buf, k), baris = await T.readPencocokanRows(buf);
       if (tpp && (tpp.n !== gab[k].length || ['bruto', 'bpjs', 'pph'].some(c => tpp[c] !== sm(gab[k], c)))) throw new Error(`Laporan ${namaBln(m)} (${k}) berubah sesudah pencocokan. Ulangi tahap 2–4 bulan itu dulu, baru digabung.`);
       total.push({ m, k, n: baris.length, bruto: sm(baris, 'bruto'), pph: sm(baris, 'pph'), bayar: sm(baris, 'bayar') });
       baris.forEach(x => { const y = perKind[k].get(x.nip); if (y) { y.bruto += x.bruto; y.pph += x.pph; y.bayar += x.bayar; } else { const z = { nip: x.nip, bruto: x.bruto, pph: x.pph, bayar: x.bayar, m }; perKind[k].set(x.nip, z); urut[k].push(z); } });
@@ -773,20 +810,30 @@ async function run6() {
     if (R.bruto !== sm(t, 'bruto') || R.pph !== sm(t, 'pph') || R.bayar !== sm(t, 'bayar')) throw new Error(`Jumlah gabungan ${k} tidak sama dengan jumlah laporan bulanannya. File tidak dibuat.`);
     if (['bruto', 'pph', 'bayar'].some(c => G.report.totals[k][c] !== R[c] + sm(luar.filter(x => x.k === k), c))) throw new Error(`Jumlah format pusat ${k} tidak sama dengan file gabungan. File tidak dibuat.`);
     out.push({ k, name: `${base}_${p.M}_${p.y}.xlsx`, res, rows: urut[k] }); }
+  // File DATA gabungan (permintaan Vard 27 Des 2026): susunannya sama dengan file bulanan, angkanya harus sama dengan format pusat.
+  const gabJadi = T.readGabunganWb(await T.loadWb(G.buffer)), agg = new Map([...sp2d].filter(([, v]) => v.n && !v.kurang));
+  const DT = await T.buildDataTpp(dataTpl, gabJadi, [], p.ms, agg), M6 = T.readDataTppMasters(await T.loadWb(DT.buffer)), dataFile = [{ kunci: 'DATA', name: `DATA TPP ${p.M} ${p.y}.xlsx`, buffer: DT.buffer }];
+  for (const k of ['PNS', 'P3K']) { const c = await T.buildPencocokan(gajiBuf[k][0], await T.gabungTarikan(gajiBuf[k]), M6[k], k), b = c.report.rows, beda = b.length !== perKind[k].size || b.some(x => { const y = perKind[k].get(x.nip); return !y || y.bruto !== x.bruto || y.pph !== x.pph || y.bayar !== x.bayar; });
+    if (!c.report.check.ok || beda) throw new Error(`File ${k} GAJI gabungan tidak sama dengan format pusat. File tidak dibuat.`);
+    dataFile.push({ kunci: k + 'GAJI', name: `${k} GAJI ${p.M} ${p.y}.xlsx`, buffer: c.buffer }); }
+  const sp2dBeda = DT.report.xxx.filter(x => Array.isArray(x.cek) ? !x.cek.every(Boolean) : x.bruto);
   const gj = await ambilGajiCek(p.y, p.m), masalah = cekUpload(out, gj); if (ke !== muatKe) return;
   const hanya = [...urut.PNS, ...urut.P3K].filter(x => x.m !== akhir);
   let h = !gj.map ? msg('warn', 'Data gaji SIPATUH tidak terbaca, jadi NIP belum dicek ke data gaji.') : masalah.length ? msg('bad', `<b>JANGAN kirim ke kementerian dulu: ${masalah.length} baris MERAH.</b>`) + tabelMasalah(masalah) : '';
   h += msg('ok', '<b>Gabungan sama persis dengan jumlah laporan bulanannya' + (susul.length ? ', ditambah ' + susul.length + ' TPP susulan di tabel bawah' : '') + '</b>' + (gj.map && !masalah.length ? ', dan semua NIP lolos cek: 18 angka, tidak ganda, ada di data gaji.' : '.'));
   h += table([{ h: 'Laporan', k: 'l' }, { h: 'Baris', k: 'n', n: 1 }, { h: 'Nilai', k: 'bruto', n: 1 }, { h: 'Pajak', k: 'pph', n: 1 }, { h: 'Dibayarkan', k: 'bayar', n: 1 }],
     out.flatMap(o => [...total.filter(x => x.k === o.k).sort((a, b) => a.m - b.m).map(x => Object.assign({ l: `${o.k} ${namaBln(x.m)}` }, x)), ...susul.filter(x => x.k === o.k).map(x => Object.assign({ l: `+ ${x.nama} (${x.skpd}), TPP ${namaBln(x.m)}, waktu itu belum ada di SIPD` }, x)), Object.assign({ l: `${o.k} GABUNGAN`, n: o.res.report.rows }, { bruto: o.res.report.bruto, pph: o.res.report.pph, bayar: o.res.report.bayar })]));
-  h += '<h3>Untuk dikirim ke pusat</h3><div class="row" style="margin:8px 0 12px">' + out.map(o => dlBtn('dl6' + o.k, 'Unduh ' + o.name)).join('') + '</div><h3>Untuk arsip BPKAD</h3><div class="row" style="margin:8px 0 12px">' + dlBtn('dl6G', 'Unduh ' + nameG) + '</div>';
+  h += '<div class="row" style="margin:12px 0">' + dlBtn('dl6Z', 'Unduh semua (ZIP): ' + p.ms.map(namaBln).join(', ') + ', dan Gabungan') + '</div>';
+  h += '<h3>Untuk dikirim ke pusat</h3><div class="row" style="margin:8px 0 12px">' + out.map(o => dlBtn('dl6' + o.k, 'Unduh ' + o.name)).join('') + '</div><h3>Untuk arsip BPKAD</h3><div class="row" style="margin:8px 0 12px">' + dataFile.map(x => dlBtn('dl6' + x.kunci, 'Unduh ' + x.name)).join('') + dlBtn('dl6G', 'Unduh ' + nameG) + '</div>';
+  h += sp2dBeda.length ? msg('warn', `<b>${sp2dBeda.length} SKPD belum sama dengan SP2D</b> di laporan bulanannya: ${sp2dBeda.map(x => esc(x.skpd)).join(', ')}.`) : `<p class="hint">DATA TPP gabungan: ${DT.report.xxx.filter(x => Array.isArray(x.cek)).length} SKPD sama dengan jumlah SP2D bulan-bulannya.</p>`;
   const T6 = G.report.totals; h += `<p class="hint">File gabungan: ${fmt(G.report.count.PNS)} PNS + ${fmt(G.report.count.P3K)} P3K, bruto Rp${fmt(T6.PNS.bruto + T6.P3K.bruto)}, dibayarkan Rp${fmt(T6.PNS.bayar + T6.P3K.bayar)}.</p>`;
   if (luar.length) h += det(`Ada TPP, tetapi tidak masuk format pusat karena tidak ada di tarikan gaji SIPD (${luar.length} baris, bruto Rp${fmt(sm(luar, 'bruto'))}), sama seperti laporan bulanannya`, table([{ h: 'Bulan', f: x => namaBln(x.m) }, { h: 'SKPD', k: 'skpd' }, { h: 'NIP', k: 'nip' }, { h: 'Nama', k: 'nama' }, { h: 'Bruto', k: 'bruto', n: 1 }], luar));
   if (hanya.length) h += det(`Tidak ada di tarikan gaji ${namaBln(akhir)}, tetapi ada di bulan sebelumnya (${hanya.length} orang), tetap ikut`, table([{ h: 'NIP', k: 'nip' }, { h: 'Nama', f: x => (gj.map && gj.map[x.nip] || {}).nama || '' }, { h: 'Bulan', f: x => namaBln(x.m) }, { h: 'Nilai', k: 'bruto', n: 1 }], hanya));
   $('#out6').innerHTML = h + '<div class="simpan-info"></div>';
-  $('#dl6G').onclick = () => download(G.buffer, nameG);
+  $('#dl6G').onclick = () => download(G.buffer, nameG); for (const x of dataFile) $('#dl6' + x.kunci).onclick = () => download(x.buffer, x.name); $('#dl6Z').disabled = true; // aktif setelah hasil gabungan tersimpan
   for (const o of out) $('#dl6' + o.k).onclick = () => { if (masalah.length && !confirm(masalah.length + ' baris MERAH (NIP/angka salah). Laporan ke kementerian tidak boleh salah.\n\nTetap unduh?')) return; download(o.res.buffer, o.name); };
-  const j = jnsSimpan(p); await simpanHasil('GAB', nameG, G.buffer, p, null, j); for (const o of out) await simpanHasil(o.k === 'PNS' ? 'FMTPNS' : 'FMTP3K', o.name, o.res.buffer, p, null, j);
+  const j = jnsSimpan(p); await simpanHasil('GAB', nameG, G.buffer, p, null, j); for (const x of dataFile) await simpanHasil(x.kunci, x.name, x.buffer, p, null, j); for (const o of out) await simpanHasil(o.k === 'PNS' ? 'FMTPNS' : 'FMTP3K', o.name, o.res.buffer, p, null, j);
+  if (ke === muatKe && ['GAB', 'DATA', 'PNSGAJI', 'P3KGAJI', 'FMTPNS', 'FMTP3K'].every(k => simpanStatus[k] === 'ok')) { const b = $('#dl6Z'); b.disabled = false; b.onclick = () => { if (masalah.length && !confirm(masalah.length + ' baris MERAH (NIP/angka salah). Laporan ke kementerian tidak boleh salah.\n\nTetap unduh?')) return; unduhZip(b, p); }; }
   if (ke === muatKe) document.querySelectorAll('.simpan-info').forEach(x => { if (!/belum/i.test(x.textContent)) x.textContent = '✓ Tersimpan di Arsip laporan.'; });
 }
 $('#run6').onclick = () => busy(6, run6);
@@ -859,7 +906,7 @@ async function cekPusat(olah) {
   tulis(msg('ok', `Hasil tersimpan ${esc(kirim[0].waktu)}, tidak diolah lagi. Klik <b>Olah ulang</b> hanya kalau perlu.`) + r.html);
   LAP5 = { ke, name: r.nameK, tersimpan: true, n: r.n, bpjs: r.bpjs, salah: r.salah }; done[5] = true;
   const ambil = (id, akhir, tanya) => { const b = $(id); if (b) b.onclick = async () => { if (tanya && r.salah.length && !confirm(r.salah.length + ' pegawai NIP/namanya bermasalah (lihat file CEK). Data BPJS yang salah bisa membuat BPJS pegawai nonaktif.\n\nTetap unduh file untuk BPJS?')) return;
-    const t = b.innerHTML; b.disabled = true; b.textContent = 'Mengambil…'; try { const g = await api('getLaporan', { tahun: p.y, bulan: p.m, jenis: j + akhir, kunci: 'DATA' }); download(unb64(g.data), g.nama); } catch (e) { alert(e.message); } b.innerHTML = t; b.disabled = false; }; };
+    const t = b.innerHTML; b.disabled = true; b.textContent = 'Mengambil…'; try { const g = await api('getLaporan', { tahun: p.y, bulan: p.m, jenis: j + akhir, kunci: 'DATA' }); download(await lengkapi('DATA', unb64(g.data)), g.nama); } catch (e) { alert(e.message); } b.innerHTML = t; b.disabled = false; }; };
   ambil('#dl5b', 'BPJSCEK'); ambil('#dl5k', 'BPJS', true);
 }
 

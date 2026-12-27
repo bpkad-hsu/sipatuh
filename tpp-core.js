@@ -120,9 +120,11 @@ function dropResults(wb) { // buang hasil rumus lama (bulan lalu) supaya Excel m
     if (v && typeof v === 'object' && ('formula' in v || 'sharedFormula' in v) && 'result' in v) { const nv = Object.assign({}, v); delete nv.result; cell.value = nv; }
   }));
 }
+// Hasil rumus ikut disimpan (rumus.js) supaya angka tampil walau Excel dibuka tanpa Enable Editing.
+async function tulis(wb) { if (typeof isiRumus === 'function') isiRumus(wb); return await wb.xlsx.writeBuffer(); }
 async function toBuffer(wb, recalc) {
   if (recalc) { dropResults(wb); wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true }); }
-  return await wb.xlsx.writeBuffer();
+  return tulis(wb);
 }
 
 // ---------- nama sheet ----------
@@ -354,7 +356,8 @@ function aggregateSp2d(rows, month) {
 }
 
 // ================= TAHAP 2: DATA TPP =================
-async function buildDataTpp(templateBuf, gab, sp2dFiles, month) {
+// aggSiap: jumlah SP2D per SKPD yang sudah jadi (dari bacaSp2dTersimpan), dipakai gabungan sekali klik.
+async function buildDataTpp(templateBuf, gab, sp2dFiles, month, aggSiap) {
   const wb = await loadWb(templateBuf);
   toOldNames(wb, 'data');
   const rep = { xxx: [], skpdStatus: [], sp2d: null, unmatchedSp2d: [] };
@@ -374,7 +377,7 @@ async function buildDataTpp(templateBuf, gab, sp2dFiles, month) {
   // jumlah per SKPD (dihitung sendiri untuk laporan)
   const sum = new Map();
   for (const r of gab.PNS.concat(gab.P3K)) { const a = sum.get(r.skpd) || { bruto: 0, pot: 0, bayar: 0 }; a.bruto += r.bruto; a.pot += r.bpjs + r.pph; a.bayar += r.bayar; sum.set(r.skpd, a); }
-  let agg = null;
+  let agg = aggSiap || null;
   if (sp2dFiles && sp2dFiles.length) {
     let rows = [];
     for (const f of sp2dFiles) rows = rows.concat(await readSp2d(f));
@@ -407,6 +410,27 @@ async function buildDataTpp(templateBuf, gab, sp2dFiles, month) {
   toNewNames(wb, 'data');
   for (const [n, c] of [['DATA PNS', 'FF4472C4'], ['DATA P3K', 'FF70AD47']]) { const w = wb.getWorksheet(n); if (w) w.properties.tabColor = { argb: c }; }
   return { buffer: await toBuffer(wb, true), report: rep };
+}
+// Jumlah SP2D per SKPD yang tersimpan di sheet CEK SP2D SIPD: Map SKPD -> {bruto, potongan, neto} (null = SP2D-nya kosong).
+function bacaSp2dTersimpan(wb) {
+  toOldNames(wb, 'data');
+  const x = wb.getWorksheet('XXX'), out = new Map(); if (!x) return out;
+  for (let r = 2; r <= x.rowCount; r++) { const row = x.getRow(r), L = cv(row.getCell(2).value); if (!L || typeof L !== 'string') continue;
+    const v = [9, 10, 11].map(c => cv(row.getCell(c).value)); out.set(L, v.every(n => typeof n === 'number') ? { bruto: v[0], potongan: v[1], neto: v[2] } : null); }
+  return out;
+}
+// Satu file tarikan SIPD dari beberapa file PNS/P3K GAJI (bulan terbaru dulu): semua pegawai bulan terbaru,
+// ditambah pegawai yang hanya ada di bulan sebelumnya. Kolom disamakan menurut judulnya.
+async function gabungTarikan(bufs) {
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('TARIKAN'), ada = new Set(); let judul = null;
+  for (const buf of bufs) {
+    const w = await loadWb(buf); toOldNames(w, 'gaji'); const m = w.getWorksheet('MASTER SIPD'); if (!m) throw new Error('Sheet TARIKAN SIPD tidak ada di file pencocokan gaji.');
+    const s = sheetRows(m), h = s[0].map(v => String(cv(v) == null ? '' : cv(v)).trim()), iN = h.indexOf('nip'); if (iN < 0) throw new Error('Kolom "nip" tidak ada di sheet TARIKAN SIPD.');
+    if (!judul) { judul = h; ws.addRow(h); }
+    const urut = judul.map(n => h.indexOf(n));
+    for (const row of s.slice(1)) { const k = nipStr(row[iN]); if (!k || ada.has(k)) continue; ada.add(k); ws.addRow(urut.map(i => i < 0 ? null : cv(row[i]))); }
+  }
+  return wb.xlsx.writeBuffer();
 }
 function readDataTppMasters(wb) {
   toOldNames(wb, 'data');
@@ -809,7 +833,7 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan, k
   for (let n = a; n <= t; n++) R.getRow(n).getCell(1).alignment = { horizontal: 'center' };
   // PERLU DICEK: merah dulu, lalu oranye (tidak ada di versi kirim)
   rep.total = { n: rep.PNS.n + rep.P3K.n, dasar: rep.PNS.dasar + rep.P3K.dasar, bpjs: rep.PNS.bpjs + rep.P3K.bpjs };
-  if (kirim) return { buffer: await wb.xlsx.writeBuffer(), report: rep };
+  if (kirim) return { buffer: await tulis(wb), report: rep };
   const C = wb.addWorksheet('PERLU DICEK', { views: [{ state: 'frozen', ySplit: 1 }] });
   C.properties.tabColor = { argb: rep.merah ? 'FFC00000' : 'FFFFC000' };
   C.getRow(1).values = ['NO', 'TANDA', 'ASN', 'SKPD', 'NIK/NIP', 'NAMA', 'BRUTO UNTUK BPJS', 'BPJS', 'BPJS SEHARUSNYA', 'MASALAH'];
@@ -821,8 +845,8 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan, k
   styleBody(C, 2, Math.max(urut.length + 1, 2), 1, 10, [7, 8, 9], [5]);
   [5, 9, 6, 26, 21, 32, 16, 12, 14, 70].forEach((w, i) => { C.getColumn(i + 1).width = w; });
   rep.total = { n: rep.PNS.n + rep.P3K.n, dasar: rep.PNS.dasar + rep.P3K.dasar, bpjs: rep.PNS.bpjs + rep.P3K.bpjs };
-  return { buffer: await wb.xlsx.writeBuffer(), report: rep };
+  return { buffer: await tulis(wb), report: rep };
 }
-const API = { infoTarikan, readSipdNama, urutanSkpd, barisBpjs, bulanDisebut, buildBpjs, namaMirip, ORDER, KEYS, MONTHS, labelFor, sipdLabel, buildGabungan, readGabunganWb, loadWb, buildDataTpp, readDataTppMasters, readSp2d, aggregateSp2d, parseSp2dText, buildPencocokan, readPencocokanRows, buildUpload, fmt, nn, sim };
+const API = { bacaSp2dTersimpan, gabungTarikan, infoTarikan, readSipdNama, urutanSkpd, barisBpjs, bulanDisebut, buildBpjs, namaMirip, ORDER, KEYS, MONTHS, labelFor, sipdLabel, buildGabungan, readGabunganWb, loadWb, buildDataTpp, readDataTppMasters, readSp2d, aggregateSp2d, parseSp2dText, buildPencocokan, readPencocokanRows, buildUpload, fmt, nn, sim };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.TPP = API;
 })(typeof window !== 'undefined' ? window : globalThis);
