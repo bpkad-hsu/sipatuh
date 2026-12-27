@@ -713,7 +713,7 @@ function namaMirip(a, b) { // true bila nama sama/beda ejaan saja (gelar diabaik
 }
 async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan, kirim) {
   // kirim = true: versi untuk dikirim ke BPJS (permintaan Vard 27 Des 2026): tanpa catatan, kolom CEK, warna, dan sheet PERLU DICEK
-  const NK = kirim ? 9 : 10;
+  const NK = kirim ? 8 : 10; // versi kirim juga tanpa kolom BPJS SEHARUSNYA
   const NB = Math.max(1, Number(nBulan) || 1); // laporan gabungan beberapa bulan: batas 12 jt & selisih pembulatan dikali jumlah bulan
   const wb = new ExcelJS.Workbook(); wb.creator = 'SIPATUH BPKAD HSU';
   const BLN = MONTHS[month - 1] || '', BLG = bulanGaji ? (MONTHS[bulanGaji - 1] || '') : '';
@@ -772,10 +772,10 @@ async function buildBpjs(gab, month, year, skpdOrder, gaji, bulanGaji, nBulan, k
       const q = (per[sk] = per[sk] || { PNS: nol(), P3K: nol() })[k]; q.n++; q.dasar += dasar; q.bpjs += bpjs;
     });
     const last = Math.max(rows.length + 1, 2), t = last + 1; akhirData[k] = last;
-    styleBody(ws, 2, last, 1, NK, [5, 6, 7, 8, 9], [2]);
+    styleBody(ws, 2, last, 1, NK, [5, 6, 7, 8, 9].filter(c => c <= NK), [2]);
     ws.getRow(t).values = ['TOTAL', null, null, null, { formula: `SUM(E2:E${last})` }, { formula: `SUM(F2:F${last})` }, { formula: `SUM(G2:G${last})`, result: rep[k].dasar }, { formula: `SUM(H2:H${last})`, result: rep[k].bpjs }, { formula: `SUM(I2:I${last})` }, null].slice(0, NK);
     ws.mergeCells(`A${t}:D${t}`); styleTotalRow(ws, t, 1, NK);
-    ws.autoFilter = { from: 'A1', to: `${kirim ? 'I' : 'J'}${last}` };
+    ws.autoFilter = { from: 'A1', to: `${kirim ? 'H' : 'J'}${last}` };
     [6, 21, 34, 28, 15, 14, 20, 13, 14, 60].slice(0, NK).forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   }
   R.mergeCells('A1:K1'); R.getCell('A1').value = `LAPORAN BPJS ATAS TPP ${BLN.toUpperCase()} ${year}`; R.getCell('A1').font = { bold: true, size: 14 }; R.getCell('A1').alignment = { horizontal: 'center' };

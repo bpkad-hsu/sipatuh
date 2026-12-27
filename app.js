@@ -1652,7 +1652,7 @@
   }
   function pilihTppMassal(files, lewat) {
     $('mHasil').innerHTML = '';
-    jalan('Menyiapkan…', Promise.all([muatSkrip('tpp-core.js?v=2.7', 'TPP'), api('daftarSkpd')])).then(function (x) {
+    jalan('Menyiapkan…', Promise.all([muatSkrip('tpp-core.js?v=2.7b', 'TPP'), api('daftarSkpd')])).then(function (x) {
       var daftar = x[1].skpd, T = window.TPP;
       var tebak = files.map(function (f) { var l = T.labelFor(f.name.replace(/\.[^.]+$/, '')); return daftar.indexOf(l) >= 0 ? l : ''; });
       var pakai = {}; tebak.forEach(function (l) { if (l) pakai[l] = (pakai[l] || 0) + 1; });
@@ -2256,15 +2256,15 @@
   /* ---------- LAPORAN TPP (khusus BPKAD): gabungan, Data TPP, pencocokan gaji SIPD, format upload ---------- */
   function vLaporan() {
     $('aksiHal').innerHTML = '<button class="ke2 kecil" id="lapTab">Buka di tab baru</button>';
-    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.7&tahun=' + S.tahun, '_blank'); };
-    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.7&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.7b&tahun=' + S.tahun, '_blank'); };
+    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.7b&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
   }
 
   /* ---------- BPJS 4% (khusus BPKAD, permintaan Vard 27 Des 2026) ----------
      Tagihan iuran BPJS Kesehatan 4% bagian pemda = 4 x iuran 1% pegawai atas TPP (data TPP SIPATUH) dan gaji terusan/susulan/rapel (IWP 1% SIMGAJI).
      Gaji induk tidak dibayar dari sini. File setoran dari BPJS (pilihan) dipakai untuk cek silang.
      Status disimpan sebagai file JSON di folder laporan Drive (jenis BPJS4, kunci DATA, bulan 1) – tanpa ganti Code.gs. */
-  var URL_BPJS4 = 'bpjs4.js?v=2.7';
+  var URL_BPJS4 = 'bpjs4.js?v=2.7b';
   function b64Teks(s) { return btoa(unescape(encodeURIComponent(s))); }
   function teksB64(s) { return decodeURIComponent(escape(atob(s))); }
   function muatStatusB4(t) {
@@ -2295,7 +2295,7 @@
       S.bpjsBagian = k;
       document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.classList.toggle('aktif', b.dataset.b === k); });
       if (k === 'b4') return vBpjs4();
-      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.7&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.7b&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
     }
     document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.onclick = function () { buka(b.dataset.b); }; });
     buka(S.bpjsBagian || 'lap');
