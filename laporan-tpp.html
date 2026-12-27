@@ -201,8 +201,8 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="rumus.js?v=2.9g"></script>
-<script src="tpp-core.js?v=2.9g"></script>
+<script src="rumus.js?v=2.9h"></script>
+<script src="tpp-core.js?v=2.9h"></script>
 <script>
 (function(){
 'use strict';
@@ -445,6 +445,7 @@ async function unduhZip(btn, p) {
     download(await z.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' }), `LAPORAN_TPP_${p.M}_${p.y}.zip`, 'application/zip');
   } catch (e) { alert('ZIP tidak dibuat: ' + e.message); } finally { btn.disabled = false; btn.textContent = teks; }
 }
+document.addEventListener('click', e => { const g = $('#gabBox'); if (g.open && e.target.isConnected && !g.contains(e.target)) g.open = false; });
 $('#arsipBox').addEventListener('toggle', () => { if ($('#arsipBox').open) muatArsip(); });
 let muatKe = 0;
 // ---------- File gaji asli (tarikan gaji PNS/P3K), disimpan byte demi byte tanpa diolah (permintaan Vard 27 Des 2026) ----------

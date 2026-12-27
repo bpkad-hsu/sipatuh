@@ -2302,8 +2302,8 @@
   /* ---------- LAPORAN TPP (khusus BPKAD): gabungan, Data TPP, pencocokan gaji SIPD, format upload ---------- */
   function vLaporan() {
     $('aksiHal').innerHTML = '<button class="ke2 kecil" id="lapTab">Buka di tab baru</button>';
-    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.9g&tahun=' + S.tahun, '_blank'); };
-    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.9g&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=2.9h&tahun=' + S.tahun, '_blank'); };
+    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=2.9h&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
   }
 
   /* ---------- BPJS 4% (khusus BPKAD, permintaan Vard 27 Des 2026) ----------
@@ -2314,8 +2314,8 @@
   function b64Teks(s) { return btoa(unescape(encodeURIComponent(s))); }
   function teksB64(s) { return decodeURIComponent(escape(atob(s))); }
   function muatStatusB4(t) {
-    return api('getLaporan', { tahun:t, bulan:1, jenis:'BPJS4', kunci:'DATA' }).then(function (j) { var o = JSON.parse(teksB64(j.data)); o.bulan = o.bulan || {}; o.kunci = o.kunci || {}; o.riwayat = o.riwayat || []; return o; },
-      function (e) { if (/tidak ditemukan/i.test(e.message)) return { bulan:{ PNS:[], PPPK:[] }, kunci:{}, riwayat:[] }; throw e; });
+    return api('getLaporan', { tahun:t, bulan:1, jenis:'BPJS4', kunci:'DATA' }).then(function (j) { var o = JSON.parse(teksB64(j.data)); o.bulan = o.bulan || {}; o.kunci = o.kunci || {}; o.riwayat = o.riwayat || []; o.usulan = o.usulan || []; return o; },
+      function (e) { if (/tidak ditemukan/i.test(e.message)) return { bulan:{ PNS:[], PPPK:[] }, kunci:{}, riwayat:[], usulan:[] }; throw e; });
   }
   function simpanStatusB4(t, st) { return api('simpanLaporan', { tahun:t, bulan:1, jenis:'BPJS4', kunci:'DATA', nama:'status_bpjs4_' + t + '.json', data:b64Teks(JSON.stringify(st)) }); }
 
@@ -2341,14 +2341,14 @@
       S.bpjsBagian = k;
       document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.classList.toggle('aktif', b.dataset.b === k); });
       if (k === 'b4') return vBpjs4();
-      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.9g&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
+      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=2.9h&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block"></iframe>';
     }
     document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.onclick = function () { buka(b.dataset.b); }; });
     buka(S.bpjsBagian || 'lap');
   }
 
   function vBpjs4() {
-    var t = Number(S.tahun), ST = null, HASIL = null, B4 = null, petaSat = {};
+    var t = Number(S.tahun), ST = null, HASIL = null, B4 = null, petaSat = {}, kunciBln = true;   // centang manual terkunci supaya tidak terklik tanpa sengaja
     var NB = function (m) { return BULAN[m] ? BULAN[m].charAt(0) + BULAN[m].slice(1).toLowerCase() : ''; };
     $('bpjsIsi').innerHTML =
       '<div class="kartu"><h2>Tagihan iuran BPJS Kesehatan 4% (bagian pemda) ' + t + '</h2>' +
@@ -2356,17 +2356,68 @@
       'Bulan yang sudah dibayar tidak dihitung lagi. File setoran dari BPJS <b>boleh kosong</b>; kalau dipilih, tiap SKPD dicek: cocok, belum setor, atau beda nilai.</div>' +
       '<div class="baris"><label>File setoran 1% dari BPJS (pilihan, Excel) <input type="file" id="b4File" accept=".xlsx,.xls" multiple></label><button id="b4Hitung">Hitung tagihan</button></div>' +
       '<div id="b4Hasil"></div></div>' +
-      '<div class="kartu"><h2>Bulan yang 4%-nya sudah dibayar</h2><div class="info">Centang bulan bayar yang iuran 4%-nya sudah dibayar sebelum memakai menu ini (mis. Januari–Juni). Setelah itu cukup pakai tombol <b>Tandai sudah dibayar</b>, tidak perlu mencentang di sini lagi.</div><div id="b4Bulan">Memuat…</div></div>' +
+      '<div class="kartu"><h2>Usulan yang pernah dibuat</h2><div id="b4Usulan">Memuat…</div></div>' +
+      '<div class="kartu"><h2>Bulan yang 4%-nya sudah dibayar</h2><div class="info">Bulan yang dibayar lewat tombol <b>Sudah dibayar</b> tercentang sendiri di sini. Centangnya dikunci supaya tidak terklik tanpa sengaja.</div><div id="b4Bulan">Memuat…</div></div>' +
       '<div class="kartu"><h2>Riwayat pembayaran 4%</h2><div id="b4Riwayat">Memuat…</div></div>';
+    /* Bulan yang dibayar lewat menu ini, diturunkan dari riwayat (bukan disimpan sebagai centang): iuran yang datanya baru masuk belakangan tetap muncul sebagai tagihan. */
+    function bulanRiwayat() { var o = {}; (ST.riwayat || []).forEach(function (h) { h.items.forEach(function (x) { var k = x.asn + '|' + x.bulan; if (!o[k]) o[k] = 'sebagian'; }); (h.lunas || []).forEach(function (k) { o[k] = 'lunas'; }); }); return o; }
+    function tglKini() { var d = new Date(); return ('0' + d.getDate()).slice(-2) + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + d.getFullYear(); }
+    function ringkasB4(x) { return { kunci:x.kunci, asn:x.asn, bulan:x.bulan, jenis:x.jenis, tppBulan:x.tppBulan, skpd:x.skpd, nilai:x.nilai, n:x.n, status:x.status || '', setoran:x.setoran || 0 }; }
+    function uraianB4(d) { var bl = {}; d.forEach(function (x) { bl[x.asn + ' ' + NB(x.bulan).slice(0, 3)] = 1; }); return Object.keys(bl).join(', '); }
+    /* Kelompok ASN|bulan yang seluruh sisa tagihannya ikut dipilih. */
+    function lunasB4(d, semua) { var ada = {}, sisa = {}; d.forEach(function (x) { ada[x.kunci] = 1; }); semua.forEach(function (x) { if (!ada[x.kunci]) sisa[x.asn + '|' + x.bulan] = 1; });
+      return Object.keys(d.reduce(function (o, x) { o[x.asn + '|' + x.bulan] = 1; return o; }, {})).filter(function (k) { return !sisa[k]; }); }
+    function salinST() { return JSON.parse(JSON.stringify(ST)); }
+    function simpanB4(lama) { return jalan('Menyimpan…', simpanStatusB4(t, ST).catch(function (e) { ST = lama; gambarStatus(); throw e; })); }
+    /* Usulan tercatat otomatis saat Excel-nya diunduh; usulan dengan isi yang sama tidak dicatat dua kali. */
+    function catatUsulan(d, semua) {
+      var sidik = function (a) { return a.map(function (x) { return x.kunci + '=' + x.nilai; }).sort().join(';'); }, s = sidik(d), lama = salinST();
+      ST.usulan = ST.usulan.filter(function (u) { return sidik(u.items) !== s; });
+      ST.usulan.push({ tgl:tglKini(), nilai:d.reduce(function (a, x) { return a + x.nilai; }, 0), uraian:uraianB4(d), lunas:lunasB4(d, semua), items:d.map(ringkasB4) });
+      return simpanB4(lama).then(function () { gambarStatus(); }, function () { alert('Excel terunduh, tetapi usulannya belum tercatat di daftar. Klik Unduh sekali lagi.'); });
+    }
+    /* Satu pintu untuk menandai dibayar, dari tabel tagihan maupun dari daftar usulan. */
+    function tandaiB4(d, lunas) {
+      var baru = d.filter(function (x) { return !ST.kunci[x.kunci]; }), dobel = d.length - baru.length;
+      if (!baru.length) return alert('Semua isinya sudah ditandai dibayar sebelumnya.');
+      var tot = baru.reduce(function (a, x) { return a + x.nilai; }, 0), lama = salinST();
+      var cat = prompt('Tandai sudah dibayar: ' + uraianB4(baru) + '\nIuran 4% = Rp ' + rp(tot * 4) + (dobel ? '\n(' + dobel + ' baris dilewati karena sudah dibayar sebelumnya)' : '') + '\n\nCatatan (mis. nomor SP2D / tanggal bayar), boleh kosong:', '');
+      if (cat === null) return;
+      var tgl = tglKini(); baru.forEach(function (x) { ST.kunci[x.kunci] = tgl; });
+      ST.riwayat.push({ tgl:tgl, catatan:cat, nilai:tot, uraian:uraianB4(baru), lunas:lunas || [], items:baru.map(ringkasB4) });
+      simpanB4(lama).then(function () { gambarStatus(); if (HASIL) $('b4Hitung').click(); alert('Tersimpan. Bulannya sudah tercentang sendiri dan tidak akan ditagih lagi. File Excel-nya ada di Riwayat pembayaran.'); }, function () {});
+    }
+    function gambarUsulan() {
+      var U = ST.usulan, kini = null; if (HASIL) { kini = {}; HASIL.items.forEach(function (x) { kini[x.kunci] = x.nilai; }); }
+      $('b4Usulan').innerHTML = !U.length ? '<div class="info">Belum ada. Setiap kali Anda mengunduh Excel tagihan, usulannya tercatat di sini.</div>' :
+        '<div class="info">Setelah dibayar, cukup klik <b>Sudah dibayar</b>. Semua bulan di usulan itu tertandai sendiri.</div><div class="tabel"><table><thead><tr><th>Tanggal dibuat</th><th>Isi</th><th>Iuran 1%</th><th>Iuran 4%</th><th>Status</th><th></th></tr></thead><tbody>' +
+        U.map(function (u, i) {
+          var by = u.items.filter(function (x) { return ST.kunci[x.kunci]; }), lunas = by.length === u.items.length;
+          var ubah = kini ? u.items.filter(function (x) { return !ST.kunci[x.kunci] && kini[x.kunci] !== x.nilai; }).length : 0;
+          var st = lunas ? '<span class="ok">✓ sudah dibayar ' + esc(ST.kunci[u.items[0].kunci]) + '</span>' : by.length ? '<span class="waspada">sebagian sudah dibayar</span>' : '<span class="waspada">belum dibayar</span>';
+          if (ubah) st += '<br><span class="buruk">⚠ ' + ubah + ' baris berbeda dengan data sekarang, buat usulan baru</span>';
+          return '<tr><td>' + esc(u.tgl) + '</td><td>' + esc(u.uraian) + '</td><td class="n">' + rp(u.nilai) + '</td><td class="n"><b>' + rp(u.nilai * 4) + '</b></td><td>' + st + '</td><td style="white-space:nowrap">' +
+            (lunas ? '' : '<button class="kecil b4UBayar" data-i="' + i + '">Sudah dibayar</button> ') + '<button class="ke2 kecil b4UUnduh" data-i="' + i + '">Unduh ulang</button> <button class="ke2 kecil b4UHapus" data-i="' + i + '">Hapus</button></td></tr>'; }).reverse().join('') + '</tbody></table></div>';
+      document.querySelectorAll('.b4UBayar').forEach(function (b) { b.onclick = function () { var u = U[Number(b.dataset.i)]; tandaiB4(u.items, u.lunas); }; });
+      document.querySelectorAll('.b4UUnduh').forEach(function (b) { b.onclick = function () { var u = U[Number(b.dataset.i)]; unduhTagihanB4(u.items, null, 'Usulan ' + u.tgl, null); }; });
+      document.querySelectorAll('.b4UHapus').forEach(function (b) { b.onclick = function () { var i = Number(b.dataset.i), lama = salinST();
+        if (!confirm('Hapus usulan tanggal ' + U[i].tgl + ' (4% Rp ' + rp(U[i].nilai * 4) + ') dari daftar?\nTagihan dan riwayat pembayaran tidak berubah.')) return;
+        U.splice(i, 1); simpanB4(lama).then(gambarStatus, function () {}); }; });
+    }
     function gambarStatus() {
+      gambarUsulan();
+      var auto = bulanRiwayat();
       var baris = ['PNS', 'PPPK'].map(function (a) { var s = ST.bulan[a] || [];
         return '<tr><td><b>' + (a === 'PNS' ? 'PNS & CPNS' : 'PPPK') + '</b></td>' + [1,2,3,4,5,6,7,8,9,10,11,12].map(function (m) {
-          return '<td style="text-align:center"><label style="display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;text-transform:none;letter-spacing:0"><input type="checkbox" class="b4Bln" data-a="' + a + '" data-m="' + m + '"' + (s.indexOf(m) >= 0 ? ' checked' : '') + '>' + NB(m).slice(0, 3) + '</label></td>'; }).join('') + '</tr>'; }).join('');
-      $('b4Bulan').innerHTML = '<div class="tabel"><table><tbody>' + baris + '</tbody></table></div><div style="margin-top:12px"><button id="b4SimpanBln" class="ke2">Simpan bulan yang sudah dibayar</button></div>';
+          var au = s.indexOf(m) < 0 ? auto[a + '|' + m] : '';
+          return '<td style="text-align:center"><label' + (au ? ' title="Dari Riwayat pembayaran"' : '') + ' style="display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;text-transform:none;letter-spacing:0"><input type="checkbox" class="b4Bln" data-a="' + a + '" data-m="' + m + '"' + (s.indexOf(m) >= 0 ? ' checked' : au ? (au === 'lunas' ? ' checked' : '') : '') + (au || kunciBln ? ' disabled' : '') + '>' + NB(m).slice(0, 3) + (au === 'sebagian' ? '<small>sebagian</small>' : '') + '</label></td>'; }).join('') + '</tr>'; }).join('');
+      $('b4Bulan').innerHTML = '<div class="tabel"><table><tbody>' + baris + '</tbody></table></div><div style="margin-top:12px">' + (kunciBln ? '<button id="b4Buka" class="ke2 kecil">🔒 Buka kunci centang manual</button>' : '<button id="b4SimpanBln">Simpan bulan yang sudah dibayar</button> <button id="b4Kunci" class="ke2">Batal, kunci lagi</button>') + '</div>';
+      if (kunciBln) $('b4Buka').onclick = function () { if (!confirm('Buka kunci centang manual?\n\nHanya untuk bulan yang dibayar di luar menu ini. Bulan yang dicentang manual tidak ditagih lagi. Untuk usulan yang ada di daftar, cukup klik Sudah dibayar.')) return; kunciBln = false; gambarStatus(); };
+      else { $('b4Kunci').onclick = function () { kunciBln = true; gambarStatus(); };
       $('b4SimpanBln').onclick = function () {
-        var b = { PNS:[], PPPK:[] }; document.querySelectorAll('.b4Bln').forEach(function (c) { if (c.checked) b[c.dataset.a].push(Number(c.dataset.m)); });
-        ST.bulan = b; jalan('Menyimpan…', simpanStatusB4(t, ST)).then(function () { alert('Tersimpan. Klik Hitung tagihan untuk memperbarui.'); });
-      };
+        var b = { PNS:[], PPPK:[] }; document.querySelectorAll('.b4Bln').forEach(function (c) { if (c.checked && !c.disabled) b[c.dataset.a].push(Number(c.dataset.m)); });
+        var lama = salinST(); ST.bulan = b; simpanB4(lama).then(function () { kunciBln = true; gambarStatus(); alert('Tersimpan. Klik Hitung tagihan untuk memperbarui.'); }, function () {});
+      }; }
       var R = ST.riwayat || [];
       $('b4Riwayat').innerHTML = !R.length ? '<div class="info">Belum ada pembayaran yang ditandai lewat menu ini.</div>' :
         '<div class="tabel"><table><thead><tr><th>Tanggal tandai</th><th>Catatan</th><th>Isi</th><th>Iuran 1%</th><th>Iuran 4%</th><th></th></tr></thead><tbody>' +
@@ -2407,7 +2458,7 @@
         (ST.riwayat || []).forEach(function (h) { h.items.forEach(function (x) { sudahKel[kel(x) + (dariB(x) ? '|B' : '|S')] = h.tgl; }); });
         belum.forEach(function (x) { var tg = sudahKel[kel(x) + (dariB(x) ? '|S' : '|B')]; if (tg) x.mungkinSudah = tg; });
         HASIL = { items:belum, cs:cs, file:file, adaGaji:Object.keys(gaji).length, bulanTpp:Object.keys(tpp).map(Number) };
-        gambarHasil();
+        gambarHasil(); gambarUsulan();
       });
     };
 
@@ -2457,17 +2508,8 @@
       el.querySelectorAll('.b4CekG').forEach(function (c) { c.onchange = function () { grup[Number(c.dataset.g)].items.forEach(function (x) { pilih[x.kunci] = c.checked; }); segar(); }; });
       el.querySelectorAll('.b4Rinci').forEach(function (a) { a.onclick = function (e) { e.preventDefault(); el.querySelectorAll('.b4I[data-g="' + a.dataset.g + '"]').forEach(function (r) { r.classList.toggle('sembunyi'); }); }; });
       var dipilih = function () { return H.items.filter(function (x) { return pilih[x.kunci]; }); };
-      $('b4Unduh').onclick = function () { var d = dipilih(); if (!d.length) return alert('Belum ada yang dipilih.'); unduhTagihanB4(d, H.cs, 'Tagihan belum dibayar', null); };
-      $('b4Tandai').onclick = function () {
-        var d = dipilih(); if (!d.length) return alert('Belum ada yang dipilih.');
-        var tot = d.reduce(function (a, x) { return a + x.nilai; }, 0);
-        var cat = prompt('Tandai ' + d.length + ' baris sudah dibayar?\nIuran 4% = Rp ' + rp(tot * 4) + '\n\nCatatan (mis. nomor SP2D / tanggal bayar), boleh kosong:', '');
-        if (cat === null) return;
-        var now = new Date(), tgl = ('0' + now.getDate()).slice(-2) + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + now.getFullYear();
-        var bl = {}; d.forEach(function (x) { ST.kunci[x.kunci] = tgl; bl[x.asn + ' ' + NB(x.bulan).slice(0, 3)] = 1; });
-        ST.riwayat.push({ tgl:tgl, catatan:cat, nilai:tot, uraian:Object.keys(bl).join(', '), items:d.map(function (x) { return { kunci:x.kunci, asn:x.asn, bulan:x.bulan, jenis:x.jenis, tppBulan:x.tppBulan, skpd:x.skpd, nilai:x.nilai, n:x.n, status:x.status || '', setoran:x.setoran || 0 }; }) });
-        jalan('Menyimpan…', simpanStatusB4(t, ST)).then(function () { gambarStatus(); $('b4Hitung').click(); alert('Tersimpan. Baris itu tidak akan ditagih lagi. File Excel-nya bisa diunduh ulang di Riwayat pembayaran.'); });
-      };
+      $('b4Unduh').onclick = function () { var d = dipilih(); if (!d.length) return alert('Belum ada yang dipilih.'); unduhTagihanB4(d, H.cs, 'Tagihan belum dibayar', null); catatUsulan(d, H.items); };
+      $('b4Tandai').onclick = function () { var d = dipilih(); if (!d.length) return alert('Belum ada yang dipilih.'); tandaiB4(d, lunasB4(d, H.items)); };
       segar();
     }
     function tabelB4(a) { return '<div class="tabel"><table><thead><tr><th>ASN</th><th>Bulan bayar</th><th>Uraian</th><th>SKPD</th><th>Data SIPATUH</th><th>Setoran BPJS</th></tr></thead><tbody>' +
