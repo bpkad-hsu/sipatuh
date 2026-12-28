@@ -83,6 +83,7 @@ input.pph{width:110px;text-align:right}
 input[type=file]{font:inherit;font-size:13px;color:var(--mute)}
 input[type=file]::file-selector-button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:7px 14px;margin-right:10px;background:var(--pri2);color:#fff;cursor:pointer}
 input[type=file]::file-selector-button:hover{background:var(--pri)}
+.berkas{position:relative;display:inline-flex;margin:2px 0 4px}.berkas input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0}.berkas b{background:var(--pri2);color:#fff;border-radius:8px;padding:7px 14px;font-weight:700;font-size:13px}.berkas:hover b{background:var(--pri)}.berkas:focus-within b{outline:3px solid rgba(28,79,67,.3)}.berkas span{display:none}
 html.bpjs #tabs,html.bpjs #muatInfo{display:none!important}
 html.gabcepat #tabs,html.gabcepat section[data-step]{display:none!important}
 html.emb body{background:transparent}
@@ -93,6 +94,10 @@ html.emb body footer{padding:0 0 16px}
 html.emb body header h1,html.emb body header p{display:none}
 html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 @media (max-width:600px){header h1{font-size:17px}.card{padding:14px}}
+/* v3.2: gaya sama dengan aplikasi */
+:root{--ink:#14261f;--mute:#5b6b65;--line:#e2e8e5;--pri2:#1c4f43}
+header .in{border-left:1px solid var(--line)}.card h2::before{display:none}.period label{text-transform:none;letter-spacing:0;font-size:13px}
+.steps button.on{box-shadow:inset 0 0 0 1px var(--pri2)}.drop{border:1px dashed #b9cbc3}.src-box{border:1px solid var(--pri2)}.msg.info{background:#f1f5f3;color:#33453e}
 </style>
 </head>
 <body>
@@ -201,8 +206,8 @@ html.emb body header .in{justify-content:flex-start;padding:10px 20px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="rumus.js?v=2.9h"></script>
-<script src="tpp-core.js?v=2.9h"></script>
+<script src="rumus.js?v=3.2"></script>
+<script src="tpp-core.js?v=3.2"></script>
 <script>
 (function(){
 'use strict';
@@ -215,11 +220,28 @@ if (!SESI || !SESI.token || !SESI.user || SESI.user.ROLE !== 'ADMIN') {
   document.querySelector('main').innerHTML = '<div class="card"><h2>Laporan TPP</h2><p>Halaman ini dibuka dari SIPATUH, menu <b>Laporan TPP</b>, setelah login sebagai admin BPKAD.</p><p><a href="./">Buka SIPATUH</a></p></div>';
   return;
 }
-async function api(action, data) {
-  const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action, token: SESI.token }, data || {})) });
-  const j = await r.json();
+async function kirimApi(action, data) {
+  const baca = /^(get|list|daftar|status)/.test(action), badan = JSON.stringify(Object.assign({ action, token: SESI.token }, data || {}));
+  let j;
+  for (let sisa = baca ? 1 : 0; ; sisa--) { // aksi baca dicoba sekali lagi bila koneksi putus
+    try { j = await (await fetch(API_URL, { method: 'POST', body: badan })).json(); break; }
+    catch (e) { if (sisa <= 0) throw new Error('SIPATUH tidak bisa menghubungi server. Periksa internet, lalu coba lagi.'); await new Promise(r => setTimeout(r, 1500)); }
+  }
   if (!j.ok) throw new Error(j.error === 'SESI_HABIS' ? 'Sesi login habis. Login ulang di SIPATUH lalu buka menu Laporan TPP lagi.' : (j.pesan || j.error || 'Gagal mengambil data'));
   return j;
+}
+// Daftar laporan yang diminta bersamaan digabung jadi satu panggilan (Code.gs 2.6); versi lama dilayani satu per satu.
+let ANTRE_DAFTAR = null;
+function api(action, data) {
+  if (action !== 'listLaporan') return kirimApi(action, data);
+  if (!ANTRE_DAFTAR) { const q = ANTRE_DAFTAR = []; setTimeout(async () => {
+    ANTRE_DAFTAR = null;
+    const satu = x => kirimApi('listLaporan', x.data).then(x.ok, x.gagal);
+    if (q.length === 1) return satu(q[0]);
+    try { const j = await kirimApi('listLaporan', Object.assign({}, q[0].data, { banyak: q.map(x => x.data) })); if (!j.banyak) return q.forEach(satu); q.forEach((x, i) => x.ok({ ok: true, files: j.banyak[i] })); }
+    catch (e) { q.forEach(x => x.gagal(e)); }
+  }, 25); }
+  return new Promise((ok, gagal) => ANTRE_DAFTAR.push({ data, ok, gagal }));
 }
 // Data gaji induk SIPATUH (bulan laporan, mundur bila belum ada): NIP -> {nama, dasar BPJS, ASN}. Dipakai mengecek per pegawai.
 const GAJI_CACHE = {};
@@ -554,7 +576,7 @@ async function muatBulanLalu() {
   catch (e) { tulis('File bulan lalu tidak bisa diambil: ' + (/AKSI_TIDAK_DIKENAL/.test(e.message) ? 'Code.gs belum versi 1.8.' : e.message), 'var(--warn)'); return; }
   if (ke !== muatKe) return;
   const ada = Object.entries(KUNCI_PREV).filter(([key, kunci]) => daftar.some(x => x.kunci === kunci) && !(files[key] || []).length);
-  if (!ada.length) { tulis('Hasil ' + nb + ' ' + q.y + ' belum tersimpan di SIPATUH, jadi file bulan lalu dipilih sendiri.'); return; }
+  if (!ada.length) { tulis('Hasil ' + nb.charAt(0).toUpperCase() + nb.slice(1) + ' ' + q.y + ' belum tersimpan di SIPATUH, jadi file bulan lalu dipilih sendiri.'); return; }
   let n = 0, gagal = 0;
   for (const [key, kunci] of ada) {
     tulis('⏳ Memuat file bulan lalu dari SIPATUH… (' + n + '/' + ada.length + ')');

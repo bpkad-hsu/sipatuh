@@ -68,3 +68,27 @@
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = isiRumus; else root.isiRumus = isiRumus;
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Tombol pilih file berbahasa Indonesia di semua halaman (bawaan browser bisa "Choose File / No file chosen").
+   Input aslinya tetap dipakai (transparan di atas tombol), jadi klik, seret file, dan pembacaan file tidak berubah. */
+(function () {
+  if (typeof document === 'undefined') return;
+  function pasang(el) {
+    if (el.dataset.berkas) return; el.dataset.berkas = '1';
+    var w = document.createElement('span'), b = document.createElement('b'), t = document.createElement('span'); w.className = 'berkas'; b.textContent = 'Pilih file';
+    el.parentNode.insertBefore(w, el); w.appendChild(b); w.appendChild(t); w.appendChild(el);
+    var tulis = function () { var n = el.files ? el.files.length : 0; t.textContent = !n ? 'Belum ada file dipilih' : n === 1 ? el.files[0].name : n + ' file dipilih'; w.classList.toggle('ada', !!n); };
+    var asli = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    Object.defineProperty(el, 'value', { configurable:true, get:function () { return asli.get.call(el); }, set:function (v) { asli.set.call(el, v); tulis(); } });
+    el.addEventListener('change', tulis); tulis();
+  }
+  /* Judul kolom angka ikut rata kanan seperti angkanya. */
+  function rata(t) {
+    var h = t.tHead && t.tHead.rows.length === 1 && t.tHead.rows[0]; if (!h || !t.tBodies[0]) return;
+    for (var i = 0; i < Math.min(t.tBodies[0].rows.length, 6); i++) { var b = t.tBodies[0].rows[i]; if (b.cells.length !== h.cells.length) continue;
+      for (var k = 0; k < h.cells.length; k++) if (b.cells[k].classList.contains('n')) h.cells[k].classList.add('n'); }
+  }
+  function semua() { document.querySelectorAll('input[type=file]').forEach(pasang); document.querySelectorAll('.tabel table').forEach(rata); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', semua); else semua();
+  new MutationObserver(semua).observe(document.documentElement, { childList:true, subtree:true });
+})();

@@ -6,7 +6,7 @@
   'use strict';
   var ASUMSI_AWAL = {
     acresPns:0.05, acresP3k:0.016, acresKdh:0, naikTpp:0,
-    blnThr:3, blnG13:6, tppX14:'YA', blnLantikCpns:1, kurangiPensiun:'TIDAK',
+    blnThr:3, blnG13:6, tppX14:'YA', blnLantikCpns:1, kurangiPensiun:'TIDAK', rapelCpns:'TIDAK',
     berasLama:72420, berasBaru:72420, pphTpp12:0, pphTpp3:0.05, pphTpp4:0.15,
     bpjs:0.04, batasBpjs:12000000, tppDasarBpjs:'YA', jkk:0.0024, jkm:0.0072, blnIuran:12,
     stafGp:3682500, stafTkPersen:0.14, stafTfu:185000, stafJiwa:4, stafBulat:45, stafTpp:3200000
@@ -59,7 +59,7 @@
   /**
    * Hitung satu pegawai.
    * g = baris SIMGAJI sebagai objek {judul kolom: nilai}; asn = 'PNS' | 'P3K' | 'PEJABAT'
-   * tpp = {bruto, pph} per bulan (jumlah semua SKPD) atau null; adj = {pasangan, anak, tppManual, bup}
+   * tpp = {bruto, pph, naik100} per bulan (jumlah semua SKPD) atau null; naik100 = pengali TPP CPNS dari 80% ke 100% sejak dilantik (bawaan 1); adj = {pasangan, anak, tppManual, bup}
    */
   function hitungPegawai(A, tahun, asn, g, tpp, adj) {
     adj = adj || {};
@@ -85,8 +85,13 @@
     o.tpph = R(AD * bln * (1 + acres)); o.bulat = AE * bln;
     o.gaji = o.gp + o.tk + o.tj + o.tf + o.tfu + o.beras + o.tpph + o.bulat;
     var bruto = tpp ? N(tpp.bruto) : 0, pph = tpp ? N(tpp.pph) : 0, manual = N(adj.tppManual);
-    o.tppBulan = manual > 0 ? manual : bruto - pph; o.tppSumber = manual > 0 ? 'MANUAL' : tpp ? 'DATA' : '';
     o.blnTpp = Math.min(12, akhir - 1) + (ya(A.tppX14) ? (akhir > A.blnThr ? 1 : 0) + (akhir > A.blnG13 ? 1 : 0) : 0);
+    // CPNS: TPP acuan 80% dibayar 100% sejak bulan pelantikan (rata-rata tertimbang bila dilantik di tengah tahun)
+    var x100 = status === 'CPNS' && !(manual > 0) && tpp && N(tpp.naik100) > 1 ? N(tpp.naik100) : 1;
+    var t80 = x100 > 1 ? Math.min(o.blnTpp, Math.min(12, A.blnLantikCpns - 1) + (ya(A.tppX14) ? (A.blnLantikCpns > A.blnThr ? 1 : 0) + (A.blnLantikCpns > A.blnG13 ? 1 : 0) : 0)) : 0;
+    var kali = x100 > 1 && o.blnTpp > 0 ? (t80 + x100 * (o.blnTpp - t80)) / o.blnTpp : 1;
+    o.tppAcuan = bruto - pph; pph = pph * kali;
+    o.tppBulan = manual > 0 ? manual : o.tppAcuan * kali; o.tppNaik = kali > 1; o.tppSumber = manual > 0 ? 'MANUAL' : tpp ? 'DATA' : '';
     o.tppNet = R(o.tppBulan * o.blnTpp * (1 + A.naikTpp));
     o.tppPph = R((manual > 0 ? manual * tarifPphTpp(A, asn, g['golongan']) : pph) * o.blnTpp * (1 + A.naikTpp));
     o.tpp = o.tppNet + o.tppPph;
@@ -94,6 +99,9 @@
     var gpBln = bln === 0 ? 0 : o.gp / bln;
     o.iBpjs = R(Math.min((bln === 0 ? 0 : (o.gp + o.tk) / bln) + Z + AA + AB + (ya(A.tppDasarBpjs) ? o.tppBulan * (1 + A.naikTpp) : 0), A.batasBpjs) * A.bpjs * o.blnIuran);
     o.iJkk = R(gpBln * A.jkk * o.blnIuran); o.iJkm = R(gpBln * A.jkm * o.blnIuran);
+    // Kekurangan gaji Desember tahun lalu: SK PNS terlambat, Desember masih dibayar 80%, sisanya 20% x 1 bulan dibayar di tahun anggaran (tanpa kenaikan & iuran)
+    o.rapel = 0;
+    if (status === 'CPNS' && ya(A.rapelCpns)) { var rGp = R(V / 0.8 - V), rTk = R((V / 0.8 - V) * (V === 0 ? 0 : Y / V)); o.gp += rGp; o.tk += rTk; o.rapel = rGp + rTk; o.gaji += o.rapel; }
     o.total = o.gaji + o.tpp + o.iBpjs + o.iJkk + o.iJkm;
     var jml = N(g['Jumlah Gaji dan Tunjangan']), sum = V + Y + Z + AA + AB + AC + AD + AE;
     o.cek = Math.abs(sum - jml) > 1 ? 'Jumlah gaji tidak cocok' : (asn !== 'PEJABAT' && !(bruto > 0) && !(manual > 0) ? 'BELUM ADA TPP' : '');
@@ -131,7 +139,7 @@
     var kotak = function (sk) { return per[sk] || (per[sk] = { skpd:sk, d:{}, e:{}, f:{}, jml:{ PNS:0, CPNS:0, PPPK:0, KDH:0 }, belumTpp:0, tidakCocok:0, pensiun:0, gajiBulan:0, tppBulan:0 }); };
     var tambah = function (sk, kol, no, v) { if (!v) return; var b = kotak(sk)[kol]; b[no] = (b[no] || 0) + v; };
     (opsi.pegawai || []).forEach(function (p) {
-      var list = p.tppList || [], sum = list.length ? { bruto:0, pph:0 } : null;
+      var list = p.tppList || [], sum = list.length ? { bruto:0, pph:0, naik100:p.tppNaik100 } : null;
       list.forEach(function (t) { sum.bruto += N(t.bruto); sum.pph += N(t.pph); });
       var o = hitungPegawai(A, T, p.asn, p.g, sum, adj[p.nip]);
       o.nip = p.nip; o.nama = p.nama; o.skpd = p.skpd; o.asn = p.asn; o.satker = p.satker || ''; o.tppSkpd = list.map(function (t) { return t.skpd; }).filter(function (s, i, a) { return s && a.indexOf(s) === i; });
@@ -154,17 +162,22 @@
   }
   /** Tabel HITUNG GAJI untuk daftar SKPD (null = semua). */
   function tabel(H, daftar, pagu) {
-    var pilih = daftar ? daftar : Object.keys(H.per), rows = [], tot = { c:0, d:0, e:0, f:0, g:0, h:0 };
+    var pilih = daftar ? daftar : Object.keys(H.per);
+    // SKPD yang belum mengisi pagu sama sekali: selisihnya belum ada artinya, jadi tidak ditampilkan
+    var belum = pilih.filter(function (sk) { var p = (pagu || {})[sk]; return !p || !Object.keys(p).some(function (n) { return p[n] !== '' && p[n] !== undefined && p[n] !== null; }); }).length;
+    var rows = [], tot = { c:0, d:0, e:0, f:0, g:0, h:0 };
     REKENING.forEach(function (r) {
       if (typeof r[0] !== 'number') { rows.push({ judul:r[0] + '. ' + r[1] }); return; }
       var x = { no:r[0], nama:r[1], c:0, d:0, e:0, f:0 }, adaPagu = false;
       pilih.forEach(function (sk) { var b = H.per[sk]; if (b) { x.d += b.d[r[0]] || 0; x.e += b.e[r[0]] || 0; x.f += b.f[r[0]] || 0; }
         var p = pagu && pagu[sk]; if (p && p[r[0]] !== undefined && p[r[0]] !== '') { x.c += N(p[r[0]]); adaPagu = true; } });
       x.g = x.d + x.e + x.f; x.h = x.c - x.g;
-      x.status = !adaPagu && x.g === 0 ? '' : !adaPagu || x.c === 0 ? 'PAGU KOSONG' : x.h < 0 ? 'KURANG' : x.h > 0 ? 'LEBIH' : 'PAS';
+      x.kosong = belum > 0 || !adaPagu;
+      x.status = x.kosong ? (x.g === 0 ? '' : 'BELUM DIISI') : x.h < 0 ? 'KURANG' : x.h > 0 ? 'LEBIH' : 'PAS';
       ['c','d','e','f','g','h'].forEach(function (k) { tot[k] += x[k]; }); rows.push(x);
     });
-    tot.status = tot.h < 0 ? 'KURANG' : tot.h > 0 ? 'LEBIH' : 'PAS';
+    tot.belumPagu = belum; tot.jumlahSkpd = pilih.length; tot.kosong = belum > 0;
+    tot.status = tot.kosong ? 'BELUM DIISI' : tot.h < 0 ? 'KURANG' : tot.h > 0 ? 'LEBIH' : 'PAS';
     return { rows:rows, total:tot };
   }
   var api = { ASUMSI_AWAL:ASUMSI_AWAL, REKENING:REKENING, asumsi:asumsi, hitungPegawai:hitungPegawai, stafCadangan:stafCadangan, cpnsBaru:cpnsBaru, hitungSemua:hitungSemua, tabel:tabel, bupOtomatis:bupOtomatis };
