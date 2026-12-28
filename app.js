@@ -30,7 +30,7 @@
 
   function api(action, data) {
     if (!/^https:\/\/script\.google\.com\//.test(API_URL)) return Promise.reject(new Error('Alamat API belum diisi di config.js.'));
-    if (['uploadGaji','saveTpp','setStatus','setPtkp','saveMap','adminSaveUser'].indexOf(action) >= 0) S.dasbor = null; // data berubah: dasbor diambil ulang
+    if (['uploadGaji','saveTpp','setStatus','setPtkp','saveMap','adminSaveUser','setTakBayar'].indexOf(action) >= 0) S.dasbor = null; // data berubah: dasbor diambil ulang
     var body = Object.assign({ action:action, token:S.token }, data || {});
     var baca = /^(get|list|daftar|dasbor|total|status|me$)/.test(action); // aksi baca aman dicoba sekali lagi bila koneksi putus
     var kirim = function (sisa) { return fetch(API_URL, { method:'POST', body:JSON.stringify(body) }).then(function (r) { return r.json(); }).catch(function (e) {
@@ -343,7 +343,7 @@
     }).catch(function (e) { pesan($('aCad'), 'galat', /AKSI_TIDAK_DIKENAL/.test(e.message) ? 'Cadangan perlu Code.gs versi 2.5. Deploy versi baru dulu.' : 'Daftar cadangan tidak bisa dibaca: ' + esc(e.message)); });
   }
   /** Kartu yang jarang dipakai dilipat; judulnya diklik untuk membuka, dan pilihan terakhir diingat di komputer itu. */
-  var LIPAT = { gaji:/^Pemberitahuan ke SKPD/, tpp:/^(Unggah TPP satu file|Cek data gaji)/, admin:/^(Tambah \/ ubah|Akun Anggaran|Impor banyak|Peta Satker)/, atur:/^Cadangan/ };
+  var LIPAT = { gaji:/^(Pemberitahuan ke SKPD|Tandai gaji yang tidak dibayarkan)/, tpp:/^(Unggah TPP satu file|Cek data gaji)/, admin:/^(Tambah \/ ubah|Akun Anggaran|Impor banyak|Peta Satker)/, atur:/^Cadangan/ };
   function bukaKartu(k, buka) { if (!k) return; k.classList.toggle('tutup', !buka); k.querySelector('h2').setAttribute('aria-expanded', buka ? 'true' : 'false'); }
   function rapikanKartu() {
     var re = LIPAT[S.tab]; if (!re || !isAdmin()) return;
@@ -607,6 +607,29 @@
     });
   }
 
+  /** PDF A4 tegak 1 halaman tanpa pustaka tambahan (huruf bawaan PDF Helvetica). Koordinat titik dari kiri ATAS.
+      P.kotak(x, y, l, t, isi, garis), P.garis(x1, y, x2, tebal, warna), P.teks(s, x, y, {uk, tebal, miring, warna, rata:'c'|'r'}), P.blob(). Warna 'RRGGBB'. */
+  var LEBAR_PDF = [[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584], [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584]];
+  function pdfBaru() {
+    var isi = [], T = 841.89, a = function (n) { return String(Math.round(n * 100) / 100); }, w = function (h) { return [0, 2, 4].map(function (i) { return a(parseInt(h.substr(i, 2), 16) / 255); }).join(' '); };
+    // huruf di luar WinAnsi diganti; hasilnya deretan byte
+    var byte = function (s) { return String(s).split('').map(function (c) { var k = c.charCodeAt(0); return c === '–' || c === '—' ? 150 : k === 215 || k === 183 || (k >= 32 && k < 127) ? k : 63; }); };
+    var P = {};
+    P.lebar = function (s, uk, tebal) { return byte(s).reduce(function (j, k) { return j + (k === 150 ? 556 : k === 183 ? 278 : k === 215 ? 584 : LEBAR_PDF[tebal ? 1 : 0][k - 32]); }, 0) * uk / 1000; };
+    P.kotak = function (x, y, l, t, warna, garis) { isi.push((warna ? w(warna) + ' rg ' : '') + (garis ? w(garis) + ' RG 0.5 w ' : '') + [x, T - y - t, l, t].map(a).join(' ') + ' re ' + (warna && garis ? 'B' : warna ? 'f' : 'S')); };
+    P.garis = function (x1, y, x2, tebal, warna) { isi.push(w(warna) + ' RG ' + a(tebal) + ' w ' + a(x1) + ' ' + a(T - y) + ' m ' + a(x2) + ' ' + a(T - y) + ' l S'); };
+    P.teks = function (s, x, y, o) { o = o || {}; var uk = o.uk || 10, l = P.lebar(s, uk, o.tebal); x = o.rata === 'c' ? x - l / 2 : o.rata === 'r' ? x - l : x;
+      isi.push('BT /F' + (o.tebal ? 2 : o.miring ? 3 : 1) + ' ' + a(uk) + ' Tf ' + w(o.warna || '222222') + ' rg ' + a(x) + ' ' + a(T - y) + ' Td <' + byte(s).map(function (k) { return ('0' + k.toString(16)).slice(-2); }).join('') + '> Tj ET'); };
+    P.blob = function (judul) {
+      var h = isi.join('\n'), F = function (n) { return '<</Type/Font/Subtype/Type1/BaseFont/' + n + '/Encoding/WinAnsiEncoding>>'; };
+      var ob = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.28 841.89]/Contents 4 0 R/Resources<</Font<</F1 5 0 R/F2 6 0 R/F3 7 0 R>>>>>>',
+        '<</Length ' + h.length + '>>\nstream\n' + h + '\nendstream', F('Helvetica'), F('Helvetica-Bold'), F('Helvetica-Oblique'), '<</Title(' + judul.replace(/[^\w %.-]/g, '') + ')/Creator(SIPATUH)>>'];
+      var o = '%PDF-1.4\n', letak = ob.map(function (b, i) { var n = o.length; o += (i + 1) + ' 0 obj\n' + b + '\nendobj\n'; return n; }), x = o.length;
+      o += 'xref\n0 ' + (ob.length + 1) + '\n0000000000 65535 f \n' + letak.map(function (n) { return ('000000000' + n).slice(-10) + ' 00000 n \n'; }).join('') + 'trailer\n<</Size ' + (ob.length + 1) + '/Root 1 0 R/Info 8 0 R>>\nstartxref\n' + x + '\n%%EOF';
+      return new Blob([o], { type:'application/pdf' }); };
+    return P;
+  }
+
   /** ExcelJS (untuk lampiran rekap yang rapi: garis, warna, total) dimuat hanya saat dibutuhkan. */
   var URL_EXCELJS = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
   function muatExcelJS() {
@@ -682,6 +705,7 @@
       '</div><div class="baris"><button id="gpBtn">Unduh semua (ZIP)</button><button id="gsBtn" class="ke2">Gaji SIMGAJI saja</button><button class="grB ke2">Rekap bersih saja</button><button class="grB ke2" data-iwp="1">Potongan IWP saja</button></div>' +
       '<div class="info"><b>Unduh semua</b> berisi file gaji SIMGAJI untuk SIPD, rekap bersih, dan potongan IWP. Rekap dan potongan IWP memuat seluruh SKPD untuk lampiran.' + (lihatPejabat() ? ' Seperti di SIMGAJI, rekap PNS sudah termasuk Pejabat Negara (Bupati/Wabup).' : '') + '</div><div id="gsHasil"></div><div id="grPesan"></div></div>';
     h += '<div class="kartu"><h2>Dokumen PDF dari BPKAD (' + S.tahun + ')</h2><div id="dDaftar">Memuat…</div></div>';
+    if (isAdmin()) h += '<div class="kartu"><h2>Tandai gaji yang tidak dibayarkan</h2><div class="info">Untuk gaji terusan, susulan, atau rapel yang batal dibayar. Semua yang tidak ditandai dianggap sudah dibayar.</div><div id="tbIsi"><button class="ke2" id="tbMuat">Tampilkan daftar ' + S.tahun + '</button></div></div>';
     if (isAdmin()) h += '<div class="kartu"><h2>Pemberitahuan ke SKPD: cek, kirim ulang, isi email</h2>' +
       '<div class="baris"><label>Bulan <select id="nBln">' + opsiBulan() + '</select></label><label>Jenis <select id="nJns">' + opsi(JENIS_GAJI) + '</select></label><button id="nCek">Lihat SKPD penerima</button></div>' +
       '<details class="ket"><summary>Kapan pemberitahuan terkirim</summary><div class="info">Pemberitahuan <b>terkirim otomatis</b> setiap kali Anda mengunggah gaji (Excel) atau PDF, ke SKPD yang ada di file yang diunggah saja (gaji induk/13/THR biasanya semua SKPD; susulan/rapel/terusan hanya SKPD yang ada). Unggah lagi = pemberitahuan baru lagi. Muncul di SIPATUH saat SKPD membuka aplikasi, dan ke email SKPD kalau alamatnya diisi. Kartu ini hanya untuk melihat siapa yang sudah diberi tahu, mengisi email SKPD, atau mengirim ulang.</div></details><div id="nHasil"></div></div>';
@@ -690,6 +714,7 @@
     if (isAdmin()) {
       api('daftarSkpd').then(function (j) { $('gdSkpd').innerHTML = '<option value="">Semua SKPD</option>' + opsi(j.skpd); skpdDok = j.skpd; });
       $('nCek').onclick = cekPemberitahuan;
+      $('tbMuat').onclick = function () { daftarTakBayar($('tbIsi'), {}); };
       $('gFile').onchange = function () {
         var semua = Array.prototype.slice.call(this.files); if (!semua.length) return;
         var pdf = semua.filter(function (f) { return /\.pdf$/i.test(f.name); }), files = semua.filter(function (f) { return !/\.pdf$/i.test(f.name); });
@@ -799,6 +824,35 @@
           '<li><b>2_REKAP_BERSIH</b> (' + rk.isi.length + ' file, seluruh SKPD)</li><li><b>3_POTONGAN_IWP</b> (' + iw.isi.length + ' file, seluruh SKPD)</li></ul>' + catatanTanpa(rk.tanpa));
       });
     };
+  }
+
+  /* ---------- gaji tambahan yang tidak jadi dibayarkan ---------- */
+  var KOLOM_TB = { bulan:0, jenis:1, nip:2, nama:3, skpd:4, asn:5, gaji:6, iwp:7, tidak:8, alasan:9, oleh:10 };
+  function ambilTakBayar(tahun) {
+    return api('listGajiTambahan', { tahun:tahun }).then(function (j) { return (j.rows || []).map(function (r) { var o = {}; Object.keys(KOLOM_TB).forEach(function (k) { o[k] = r[KOLOM_TB[k]]; }); return o; }); });
+  }
+  function namaJenisGaji(j) { return (JENIS_GAJI.filter(function (x) { return x[0] === j; })[0] || [j, j])[1]; }
+  /** Daftar gaji terusan/susulan/rapel per pegawai dengan tombol tanda. saring: { bulan, jenis, skpd, asn, berubah:fungsi } */
+  function daftarTakBayar(el, saring) {
+    jalan('Mengambil daftar…', ambilTakBayar(S.tahun)).then(function (semua) {
+      var jns = saring.jenis || '', bln = saring.bulan || 0, tetap = !!saring.jenis;
+      function gambar() {
+        var d = semua.filter(function (x) { return (!jns || x.jenis === jns) && (!bln || x.bulan === bln) && (!saring.skpd || x.skpd === saring.skpd) && (!saring.asn || x.asn === saring.asn); });
+        d.sort(function (p, q) { return q.bulan - p.bulan || p.jenis.localeCompare(q.jenis) || p.skpd.localeCompare(q.skpd) || p.nama.localeCompare(q.nama); });
+        var ada = function (k) { var o = {}; semua.forEach(function (x) { o[x[k]] = 1; }); return Object.keys(o); }, n = semua.filter(function (x) { return x.tidak; }).length;
+        el.innerHTML = (tetap ? '' : '<div class="baris"><label>Bulan <select class="tbBln"><option value="0">Semua bulan</option>' + ada('bulan').map(Number).sort(function (p, q) { return p - q; }).map(function (m) { return '<option value="' + m + '"' + (m === bln ? ' selected' : '') + '>' + BULAN[m] + '</option>'; }).join('') + '</select></label><label>Jenis <select class="tbJns"><option value="">Semua jenis</option>' + ada('jenis').sort().map(function (j) { return '<option value="' + esc(j) + '"' + (j === jns ? ' selected' : '') + '>' + esc(namaJenisGaji(j)) + '</option>'; }).join('') + '</select></label></div><div style="margin:4px 0 8px">' + (n ? '<b>' + n + ' ditandai tidak dibayarkan</b> dari ' + semua.length + '.' : 'Belum ada yang ditandai dari ' + semua.length + '.') + '</div>') +
+          (d.length ? '<div class="tabel"><table><thead><tr><th>Bulan</th><th>Jenis</th><th>Nama</th><th>SKPD</th><th>Gaji kotor</th><th>Iuran 1%</th><th>Status</th><th></th></tr></thead><tbody>' +
+            d.map(function (x) { return '<tr' + (x.tidak ? ' style="background:#fdf3f2"' : '') + '><td>' + BULAN[x.bulan] + '</td><td>' + esc(namaJenisGaji(x.jenis)) + '</td><td><b>' + esc(x.nama) + '</b><br><span class="tidak">' + esc(x.nip) + '</span></td><td>' + esc(x.skpd) + '</td><td class="n">' + rp(x.gaji) + '</td><td class="n">' + rp(x.iwp) + '</td><td style="white-space:normal;min-width:150px">' + (x.tidak ? '<b class="buruk">Tidak dibayarkan</b>' + (x.alasan ? '<br>' + esc(x.alasan) : '') : 'Dibayar') + '</td><td><button class="ke2 kecil tbTombol" data-i="' + semua.indexOf(x) + '">' + (x.tidak ? 'Batalkan tanda' : 'Tandai tidak dibayarkan') + '</button></td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="info">Belum ada gaji terusan, susulan, atau rapel untuk pilihan ini.</div>') +
+          (tetap ? '' : '<div class="info">Yang ditandai keluar dari tagihan BPJS 4%, Realisasi Anggaran, Dasbor, dan rampung. File gaji, rekap bersih, dan PDF tidak diubah.</div>');
+        if (el.querySelector('.tbBln')) { el.querySelector('.tbBln').onchange = function () { bln = Number(this.value); gambar(); }; el.querySelector('.tbJns').onchange = function () { jns = this.value; gambar(); }; }
+        el.querySelectorAll('.tbTombol').forEach(function (b) { b.onclick = function () {
+          var x = semua[Number(b.dataset.i)], jadi = !x.tidak, alasan = '';
+          if (jadi) { alasan = prompt('Tandai ' + namaJenisGaji(x.jenis) + ' ' + BULAN[x.bulan] + ' atas nama ' + x.nama + ' TIDAK dibayarkan?\n\nAlasan (boleh kosong, hanya terlihat oleh BPKAD):', x.jenis === 'TERUSAN' ? 'Gaji terusan dihentikan' : ''); if (alasan === null) return; }
+          else if (!confirm('Batalkan tanda pada ' + x.nama + '? Gajinya dihitung lagi sebagai dibayar.')) return;
+          jalan('Menyimpan…', api('setTakBayar', { tahun:S.tahun, bulan:x.bulan, jenis:x.jenis, nip:x.nip, tidak:jadi, alasan:alasan })).then(function () { x.tidak = jadi; x.alasan = alasan; S.dasbor = null; gambar(); if (saring.berubah) saring.berubah(); }, function () {}); }; });
+      }
+      gambar();
+    }, function (e) { pesan(el, 'galat', /AKSI_TIDAK_DIKENAL/.test(String(e && (e.message || e))) ? 'Fitur ini perlu Code.gs 2.9. Pasang Code.gs lalu Deploy versi baru.' : esc(e && e.message || e)); });
   }
 
   /* ---------- dokumen PDF (diunggah BPKAD apa adanya, diunduh SKPD) ---------- */
@@ -2062,11 +2116,13 @@
         });
         rows.sort(function (a, b) { return (a.skpd + a.nama).localeCompare(b.skpd + b.nama); });
         S.hasilRampung = rows;
+        // pegawai dengan gaji terusan = sudah meninggal; tanpa status, bulan sesudahnya ikut diperkirakan
+        var terus = {}; t.gaji.forEach(function (r) { var p = P[r[2]]; if (r[1] === 'TERUSAN' && p && !p.berhenti) terus[r[2]] = p.nama + ' (' + (p.skpd || r[4]) + ')'; }); terus = Object.keys(terus).map(function (k) { return terus[k]; }).sort();
         var rek = {};
         rows.forEach(function (r) { var x = rek[r.skpd] || (rek[r.skpd] = { skpd:r.skpd, n:0, setahun:0, dipotong:0, akhir:0, gaji:0, tpp:0 }); x.n++; x.setahun += r.pphSetahun; x.dipotong += r.dipotong; x.akhir += r.pphAkhir; x.gaji += Number(r.pphGajiAkhir) || 0; x.tpp += Number(r.pphTppAkhir) || 0; });
         var rk = Object.keys(rek).sort().map(function (k) { return rek[k]; });
         var T = rk.reduce(function (a, x) { a.n += x.n; a.akhir += x.akhir; a.tpp += x.tpp; a.gaji += x.gaji; return a; }, { n:0, akhir:0, tpp:0, gaji:0 });
-        $('rHasil').innerHTML = '<div class="ringkas"><div>Pegawai<b>' + rp(T.n) + '</b></div><div>PPh masa terakhir (total)<b>' + rp(T.akhir) + '</b></div><div>…dari PPh gaji Des (aplikasi gaji)<b>' + rp(T.gaji) + '</b></div><div>…sisanya PPh TPP Des<b>' + rp(T.tpp) + '</b></div></div>' +
+        $('rHasil').innerHTML = (terus.length ? '<div class="peringatan"><b>' + terus.length + ' pegawai menerima gaji terusan tetapi belum ditandai Meninggal.</b> Rampungnya belum benar karena gajinya masih diperkirakan sampai Desember. Tandai di menu Pegawai: ' + terus.slice(0, 15).map(esc).join('; ') + (terus.length > 15 ? '; …' : '') + '.</div>' : '') + '<div class="ringkas"><div>Pegawai<b>' + rp(T.n) + '</b></div><div>PPh masa terakhir (total)<b>' + rp(T.akhir) + '</b></div><div>…dari PPh gaji Des (aplikasi gaji)<b>' + rp(T.gaji) + '</b></div><div>…sisanya PPh TPP Des<b>' + rp(T.tpp) + '</b></div></div>' +
           '<div class="baris"><button class="ke2" id="rUnduh">Unduh Excel (per pegawai + rekap SKPD)</button></div><h3>Rekap per SKPD</h3><div id="rRek"></div><h3>Per pegawai</h3><div id="rTabel"></div>';
         rk.forEach(function (x) { x.nip = ''; x.nama = ''; });
         tabel($('rRek'), [['skpd','SKPD'],['n','Pegawai','n'],['setahun','PPh setahun','n'],['dipotong','Sudah dipotong','n'],['akhir','PPh masa terakhir','n'],['gaji','PPh gaji Des','n'],['tpp','PPh TPP Des','n']], rk, { per:60 });
@@ -2169,7 +2225,7 @@
   }
 
   /* ---------- ANGGARAN: estimasi kebutuhan gaji & TPP setahun (rumus file Excel bidang anggaran) ---------- */
-  var URL_ANGGARAN = 'anggaran.js?v=3.2';
+  var URL_ANGGARAN = 'anggaran.js?v=5.1';
   var ANG = null; // {TA, sk, peg, tppNip, simpan:{asumsi,tambahan,pagu,pegawai,waktu}, H, gajiBln, tppBln}
   var ASUMSI_LABEL = [
     ['KENAIKAN & BULAN PEMBAYARAN'],
@@ -2630,7 +2686,7 @@ var namaTpp = {}; ((j && j.rows) || []).forEach(function (r) { namaTpp[String(r[
     var muatData = function () { return api('realisasi', { tahun:t }).then(function (j) { D = j; }); };
     muatData().then(function () { if (isAdmin()) semua(); else { $('rlIsi').innerHTML = ket(); rinci(S.user.NAMA_SKPD); } })
       .catch(function (e) { pesan($('rlIsi'), 'galat', /AKSI_TIDAK_DIKENAL/.test(e.message) ? 'Menu ini perlu Code.gs versi 2.7. Deploy versi baru dulu.' : esc(e.message)); });
-    function ket() { return '<div class="info">Gaji diambil dari JUMLAH GAJI DAN TUNJANGAN di SIMGAJI, termasuk THR, gaji ke-13, terusan, susulan, dan rapel. TPP diambil dari nilai bruto termasuk PPh, dihitung menurut <b>bulan TPP-nya</b>, bukan bulan dibayar. Iuran bagian pemerintah (BPJS 4%, JKK, JKM) <b>tidak termasuk</b>, baik di pagu maupun realisasi. Status <b>KURANG</b> muncul kalau salah satu pagu, gaji atau TPP, tidak cukup, walau jumlah keduanya masih bersisa.<br>Bulan yang belum ada datanya <b>diperkirakan</b> dari 3 bulan terakhir, begitu juga THR dan ke-13 yang belum diunggah.</div>'; }
+    function ket() { return '<div class="info">Gaji diambil dari JUMLAH GAJI DAN TUNJANGAN di SIMGAJI, termasuk THR, gaji ke-13, terusan, susulan, dan rapel. TPP diambil dari nilai bruto termasuk PPh, dihitung menurut <b>bulan TPP-nya</b>, bukan bulan dibayar. Iuran yang ditanggung pemerintah (BPJS 4%, JKK, JKM) <b>tidak termasuk</b>, baik di pagu maupun realisasi. Status <b>KURANG</b> muncul kalau salah satu pagu, gaji atau TPP, tidak cukup, walau jumlah keduanya masih bersisa.<br>Bulan yang belum ada datanya <b>diperkirakan</b> dari 3 bulan terakhir, begitu juga THR dan ke-13 yang belum diunggah.</div>'; }
     function pagu(sk) { var p = D.pagu[sk] || {}; return p.ubah ? { gaji:p.ubah.gaji, tpp:p.ubah.tpp, ubah:true } : p.rka ? { gaji:p.rka.gaji, tpp:p.rka.tpp } : null; }
     function baris(sk) {
       var g = hitungRealisasi(D, sk, 'gaji'), p = hitungRealisasi(D, sk, 'tpp'), q = pagu(sk), pk = kel === 'semua' ? [g, p] : [kel === 'gaji' ? g : p], jml = function (k) { return pk.reduce(function (a, x) { return a + x[k]; }, 0); };
@@ -2675,20 +2731,20 @@ var namaTpp = {}; ((j && j.rows) || []).forEach(function (r) { namaTpp[String(r[
   /* ---------- LAPORAN TPP (khusus BPKAD): gabungan, Data TPP, pencocokan gaji SIPD, format upload ---------- */
   function vLaporan() {
     $('aksiHal').innerHTML = '<button class="ke2 kecil" id="lapTab">Buka di tab baru</button>';
-    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=3.2&tahun=' + S.tahun, '_blank'); };
-    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=3.2&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block" onload="sipatuhPasTinggi(this)"></iframe>';
+    $('lapTab').onclick = function () { window.open('laporan-tpp.html?v=5.1&tahun=' + S.tahun, '_blank'); };
+    $('isi').innerHTML = '<iframe id="lapFrame" src="laporan-tpp.html?v=5.1&tahun=' + S.tahun + '" title="Laporan TPP" style="width:100%;height:calc(100vh - 130px);min-height:600px;border:0;background:transparent;display:block" onload="sipatuhPasTinggi(this)"></iframe>';
   }
 
   /* ---------- BPJS 4% (khusus BPKAD, permintaan Vard 27 Des 2026) ----------
      Tagihan iuran BPJS Kesehatan 4% bagian pemda = 4 x iuran 1% pegawai atas TPP (data TPP SIPATUH) dan gaji terusan/susulan/rapel (IWP 1% SIMGAJI).
      Gaji induk tidak dibayar dari sini. File setoran dari BPJS (pilihan) dipakai untuk cek silang.
      Status disimpan sebagai file JSON di folder laporan Drive (jenis BPJS4, kunci DATA, bulan 1) – tanpa ganti Code.gs. */
-  var URL_BPJS4 = 'bpjs4.js?v=2.8';
+  var URL_BPJS4 = 'bpjs4.js?v=5.1';
   function b64Teks(s) { return btoa(unescape(encodeURIComponent(s))); }
   function teksB64(s) { return decodeURIComponent(escape(atob(s))); }
   function muatStatusB4(t) {
-    return api('getLaporan', { tahun:t, bulan:1, jenis:'BPJS4', kunci:'DATA' }).then(function (j) { var o = JSON.parse(teksB64(j.data)); o.bulan = o.bulan || {}; o.kunci = o.kunci || {}; o.riwayat = o.riwayat || []; o.usulan = o.usulan || []; return o; },
-      function (e) { if (/tidak ditemukan/i.test(e.message)) return { bulan:{ PNS:[], PPPK:[] }, kunci:{}, riwayat:[], usulan:[] }; throw e; });
+    return api('getLaporan', { tahun:t, bulan:1, jenis:'BPJS4', kunci:'DATA' }).then(function (j) { var o = JSON.parse(teksB64(j.data)); o.bulan = o.bulan || {}; o.kunci = o.kunci || {}; o.riwayat = o.riwayat || []; o.usulan = o.usulan || []; o.alasan = o.alasan || {}; o.jawab = o.jawab || {}; o.ntpn = o.ntpn || {}; return o; },
+      function (e) { if (/tidak ditemukan/i.test(e.message)) return { bulan:{ PNS:[], PPPK:[] }, kunci:{}, riwayat:[], usulan:[], alasan:{}, jawab:{}, ntpn:{} }; throw e; });
   }
   function simpanStatusB4(t, st) { return api('simpanLaporan', { tahun:t, bulan:1, jenis:'BPJS4', kunci:'DATA', nama:'status_bpjs4_' + t + '.json', data:b64Teks(JSON.stringify(st)) }); }
 
@@ -2714,7 +2770,7 @@ var namaTpp = {}; ((j && j.rows) || []).forEach(function (r) { namaTpp[String(r[
       S.bpjsBagian = k;
       document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.classList.toggle('aktif', b.dataset.b === k); });
       if (k === 'b4') return vBpjs4();
-      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=3.2&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block" onload="sipatuhPasTinggi(this)"></iframe>';
+      $('bpjsIsi').innerHTML = '<iframe src="laporan-tpp.html?v=5.1&bagian=bpjs&tahun=' + S.tahun + '" title="Laporan TPP untuk BPJS" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;background:transparent;display:block" onload="sipatuhPasTinggi(this)"></iframe>';
     }
     document.querySelectorAll('.bpjsTab button').forEach(function (b) { b.onclick = function () { buka(b.dataset.b); }; });
     buka(S.bpjsBagian || 'lap');
@@ -2726,7 +2782,7 @@ var namaTpp = {}; ((j && j.rows) || []).forEach(function (r) { namaTpp[String(r[
     $('bpjsIsi').innerHTML =
       '<div class="kartu"><h2>Tagihan iuran BPJS Kesehatan 4% (bagian pemda) ' + t + '</h2>' +
       '<div class="info">Dihitung langsung dari data SIPATUH: <b>iuran 1% atas TPP</b> (data TPP tiap SKPD; TPP bulan N disetor bulan N+1, TPP Desember di Desember) dan <b>IWP 1% gaji terusan, susulan, rapel</b> (file SIMGAJI), lalu dikali 4. Gaji induk tidak termasuk. ' +
-      'Bulan yang sudah dibayar tidak dihitung lagi. File setoran dari BPJS <b>boleh kosong</b>; kalau dipilih, tiap SKPD dicek: cocok, belum setor, atau beda nilai.</div>' +
+      'Bulan yang sudah dibayar tidak dihitung lagi. File setoran dari BPJS <b>boleh kosong</b>. Kalau dipilih (PNS dan PPPK sekaligus), tiap SKPD dicek, dan <b>Excel untuk BPJS</b> lengkap dengan NTPN dan koreksinya bisa langsung diunduh.</div>' +
       '<div class="baris"><label>File setoran 1% dari BPJS (pilihan, Excel) <input type="file" id="b4File" accept=".xlsx,.xls" multiple></label><button id="b4Hitung">Hitung tagihan</button></div>' +
       '<div id="b4Hasil"></div></div>' +
       '<div class="kartu"><h2>Usulan yang pernah dibuat</h2><div id="b4Usulan">Memuat…</div></div>' +
@@ -2735,11 +2791,18 @@ var namaTpp = {}; ((j && j.rows) || []).forEach(function (r) { namaTpp[String(r[
     /* Bulan yang dibayar lewat menu ini, diturunkan dari riwayat (bukan disimpan sebagai centang): iuran yang datanya baru masuk belakangan tetap muncul sebagai tagihan. */
     function bulanRiwayat() { var o = {}; (ST.riwayat || []).forEach(function (h) { h.items.forEach(function (x) { var k = x.asn + '|' + x.bulan; if (!o[k]) o[k] = 'sebagian'; }); (h.lunas || []).forEach(function (k) { o[k] = 'lunas'; }); }); return o; }
     function tglKini() { var d = new Date(); return ('0' + d.getDate()).slice(-2) + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + d.getFullYear(); }
-    function ringkasB4(x) { return { kunci:x.kunci, asn:x.asn, bulan:x.bulan, jenis:x.jenis, tppBulan:x.tppBulan, skpd:x.skpd, nilai:x.nilai, n:x.n, status:x.status || '', setoran:x.setoran || 0 }; }
+    function ringkasB4(x) { return { kunci:x.kunci, asn:x.asn, bulan:x.bulan, jenis:x.jenis, tppBulan:x.tppBulan, skpd:x.skpd, nilai:x.nilai, n:x.n, status:x.status || '', setoran:x.setoran || 0, sebagian:x.sebagian ? 1 : 0 }; }
+    /* Iuran yang disetor sebagian punya kunci "<kunci>#<rupiah>". */
+    function dasarB4(k) { var i = k.lastIndexOf('#'); return i > 0 ? k.slice(0, i) : k; }
+    function pernahSebagian(k) { return Object.keys(ST.kunci).reduce(function (s, z) { return z !== k && dasarB4(z) === k ? s + (parseInt(z.slice(k.length + 1), 10) || 0) : s; }, 0); }
+    function sudahB4(k) { return ST.kunci[k] || ST.kunci[dasarB4(k)]; }
     function uraianB4(d) { var bl = {}; d.forEach(function (x) { bl[x.asn + ' ' + NB(x.bulan).slice(0, 3)] = 1; }); return Object.keys(bl).join(', '); }
     /* Kelompok ASN|bulan yang seluruh sisa tagihannya ikut dipilih. */
     function lunasB4(d, semua) { var ada = {}, sisa = {}; d.forEach(function (x) { ada[x.kunci] = 1; }); semua.forEach(function (x) { if (!ada[x.kunci]) sisa[x.asn + '|' + x.bulan] = 1; });
       return Object.keys(d.reduce(function (o, x) { o[x.asn + '|' + x.bulan] = 1; return o; }, {})).filter(function (k) { return !sisa[k]; }); }
+    var alasanB4 = {}; // alasan yang sedang tampil di layar (termasuk yang baru diketik)
+    function simpanAlasanB4() { var lama = salinST(); ST.alasan = JSON.parse(JSON.stringify(alasanB4)); return simpanB4(lama); }
+    function alasanBerubah() { return JSON.stringify(ST.alasan || {}) !== JSON.stringify(alasanB4); }
     function salinST() { return JSON.parse(JSON.stringify(ST)); }
     function simpanB4(lama) { return jalan('Menyimpan…', simpanStatusB4(t, ST).catch(function (e) { ST = lama; gambarStatus(); throw e; })); }
     /* Usulan tercatat otomatis saat Excel-nya diunduh; usulan dengan isi yang sama tidak dicatat dua kali. */
@@ -2751,7 +2814,9 @@ var namaTpp = {}; ((j && j.rows) || []).forEach(function (r) { namaTpp[String(r[
     }
     /* Satu pintu untuk menandai dibayar, dari tabel tagihan maupun dari daftar usulan. */
     function tandaiB4(d, lunas) {
-      var baru = d.filter(function (x) { return !ST.kunci[x.kunci]; }), dobel = d.length - baru.length;
+      var baru = d.filter(function (x) { return !sudahB4(x.kunci); }), dobel = d.length - baru.length;
+      // usulan lama berisi nilai penuh, padahal sebagian sudah dibayar: yang dicatat hanya sisanya
+      baru = baru.map(function (x) { var l = x.sebagian ? 0 : pernahSebagian(x.kunci); if (!l) return x; var y = ringkasB4(x); y.nilai = x.nilai - l; y.sebagian = 1; return y; }).filter(function (x) { return x.nilai > 0; });
       if (!baru.length) return alert('Semua isinya sudah ditandai dibayar sebelumnya.');
       var tot = baru.reduce(function (a, x) { return a + x.nilai; }, 0), lama = salinST();
       var cat = prompt('Tandai sudah dibayar: ' + uraianB4(baru) + '\nIuran 4% = Rp ' + rp(tot * 4) + (dobel ? '\n(' + dobel + ' baris dilewati karena sudah dibayar sebelumnya)' : '') + '\n\nCatatan (mis. nomor SP2D / tanggal bayar), boleh kosong:', '');
@@ -2761,13 +2826,13 @@ var namaTpp = {}; ((j && j.rows) || []).forEach(function (r) { namaTpp[String(r[
       simpanB4(lama).then(function () { gambarStatus(); if (HASIL) $('b4Hitung').click(); alert('Tersimpan. Bulannya sudah tercentang sendiri dan tidak akan ditagih lagi. File Excel-nya ada di Riwayat pembayaran.'); }, function () {});
     }
     function gambarUsulan() {
-      var U = ST.usulan, kini = null; if (HASIL) { kini = {}; HASIL.items.forEach(function (x) { kini[x.kunci] = x.nilai; }); }
+      var U = ST.usulan, kini = null; if (HASIL) { kini = {}; HASIL.items.forEach(function (x) { var k = dasarB4(x.kunci); kini[k] = (kini[k] || 0) + x.nilai; }); }
       $('b4Usulan').innerHTML = !U.length ? '<div class="info">Belum ada. Setiap kali Anda mengunduh Excel tagihan, usulannya tercatat di sini.</div>' :
         '<div class="info">Setelah dibayar, cukup klik <b>Sudah dibayar</b>. Semua bulan di usulan itu tertandai sendiri.</div><div class="tabel"><table><thead><tr><th>Tanggal dibuat</th><th>Isi</th><th>Iuran 1%</th><th>Iuran 4%</th><th>Status</th><th></th></tr></thead><tbody>' +
         U.map(function (u, i) {
-          var by = u.items.filter(function (x) { return ST.kunci[x.kunci]; }), lunas = by.length === u.items.length;
-          var ubah = kini ? u.items.filter(function (x) { return !ST.kunci[x.kunci] && kini[x.kunci] !== x.nilai; }).length : 0;
-          var st = lunas ? '<span class="ok">✓ sudah dibayar ' + esc(ST.kunci[u.items[0].kunci]) + '</span>' : by.length ? '<span class="waspada">sebagian sudah dibayar</span>' : '<span class="waspada">belum dibayar</span>';
+          var by = u.items.filter(function (x) { return sudahB4(x.kunci); }), lunas = by.length === u.items.length;
+          var ubah = kini ? u.items.filter(function (x) { return !sudahB4(x.kunci) && !x.sebagian && kini[x.kunci] !== x.nilai; }).length : 0;
+          var st = lunas ? '<span class="ok">✓ sudah dibayar ' + esc(sudahB4(u.items[0].kunci)) + '</span>' : by.length ? '<span class="waspada">sebagian sudah dibayar</span>' : '<span class="waspada">belum dibayar</span>';
           if (ubah) st += '<br><span class="buruk">⚠ ' + ubah + ' baris berbeda dengan data sekarang, buat usulan baru</span>';
           return '<tr><td>' + esc(u.tgl) + '</td><td>' + esc(u.uraian) + '</td><td class="n">' + rp(u.nilai) + '</td><td class="n"><b>' + rp(u.nilai * 4) + '</b></td><td>' + st + '</td><td style="white-space:nowrap">' +
             (lunas ? '' : '<button class="kecil b4UBayar" data-i="' + i + '">Sudah dibayar</button> ') + '<button class="ke2 kecil b4UUnduh" data-i="' + i + '">Unduh ulang</button> <button class="ke2 kecil b4UHapus" data-i="' + i + '">Hapus</button></td></tr>'; }).reverse().join('') + '</tbody></table></div>';
@@ -2814,42 +2879,63 @@ var namaTpp = {}; ((j && j.rows) || []).forEach(function (r) { namaTpp[String(r[
       var files = Array.from($('b4File').files || []);
       var janji = [];
       blnTpp.forEach(function (b) { janji.push(api('getTpp', { tahun:t, bulan:b, jenis:'TPP' }).then(function (j) { return ['T', b, j.rows || []]; })); });
-      blnGaji.forEach(function (m) { ['TERUSAN', 'SUSULAN', 'RAPEL'].forEach(function (jn) { janji.push(api('getRekapGaji', { tahun:t, bulan:m, jenis:jn }).then(function (j) { return ['G', m, jn, j.rows || []]; })); }); });
+      blnGaji.forEach(function (m) { ['TERUSAN', 'SUSULAN', 'RAPEL'].forEach(function (jn) { janji.push(api('getRekapGaji', { tahun:t, bulan:m, jenis:jn, dibayar:true }).then(function (j) { return ['G', m, jn, j.rows || []]; })); }); });
+      janji.push(ambilTakBayar(t).then(function (l) { return ['B', l]; }, function () { return ['B', []]; }));   // Code.gs lama: belum ada tanda
       files.forEach(function (f) { janji.push(bacaFile(f).then(function (wb) { return ['F', f.name, wb.SheetNames.map(function (n) { return { nama:f.name + ' › ' + n, baris:barisSheet(wb.Sheets[n]) }; })]; })); });
       jalan('Mengambil data TPP & gaji ' + t + '…', Promise.all(janji)).then(function (res) {
-        var tpp = {}, gaji = {}, sheets = [];
-        res.forEach(function (r) { if (r[0] === 'T' && r[2].length) tpp[r[1]] = r[2]; else if (r[0] === 'G' && r[3].length) { gaji[r[1]] = gaji[r[1]] || {}; gaji[r[1]][r[2]] = r[3]; } else if (r[0] === 'F') sheets = sheets.concat(r[2]); });
+        var tpp = {}, gaji = {}, sheets = [], batal = {};
+        res.forEach(function (r) { if (r[0] === 'T' && r[2].length) tpp[r[1]] = r[2]; else if (r[0] === 'G' && r[3].length) { gaji[r[1]] = gaji[r[1]] || {}; gaji[r[1]][r[2]] = r[3]; } else if (r[0] === 'F') sheets = sheets.concat(r[2]);
+          else if (r[0] === 'B') r[1].forEach(function (x) { if (!x.tidak || !x.iwp || !/^(TERUSAN|SUSULAN|RAPEL)$/.test(x.jenis)) return; var a = x.asn === 'P3K' || x.asn === 'PPPK' ? 'PPPK' : 'PNS'; if (lunasBulan(a, x.bulan)) return;
+            var k = [a, x.bulan, x.jenis, 0, x.skpd].join('|'), o = batal[k] = batal[k] || { kunci:'BATAL|' + k, asn:a, bulan:x.bulan, jenis:x.jenis, tppBulan:0, skpd:x.skpd, nilai:0, n:0, status:'BELUM SETOR', batal:true, daftar:[], ntpn:[], alasan:[] }; o.nilai += x.iwp; o.n++; if (x.alasan && o.alasan.indexOf(x.alasan) < 0) o.alasan.push(x.alasan); }); });
         var satkerKe = function (s) { return petaSat[normalTeks(s)] || B4.skpdDari(s, '') || s; };
         var items = B4.tagihan(tpp, gaji, satkerKe), file = null, cs = null;
         if (sheets.length) { file = B4.bacaSetoran(sheets); if (!file.rows.length) return pesan($('b4Hasil'), 'galat', 'File BPJS tidak terbaca: tidak ada judul kolom <b>NTPN</b> dan <b>Nilai</b>. Pilih file setoran 1% dari BPJS (kolom Tanggal Bayar, NTPN, Akun, Nama Penyetor, Nilai, Keterangan).');
-          file.rows = file.rows.filter(function (o) { return o.tahun === t; }); cs = B4.cekSilang(items, file.rows); }
+          file.rows = file.rows.filter(function (o) { return o.tahun === t; }); cs = B4.cekSilang(items, file.rows, pasanganNtpn()); cs.lebih = cs.lebih.filter(function (o) { return !lunasBulan(o.asn, o.bulan); }); }
+        items = B4.pecahSebagian(items, ST.kunci);
         // setoran yang hanya ada di BPJS (bukan gaji induk) ikut bisa dibayar, mis. gaji terusan yang datanya berupa PDF
-        var tambahan = cs ? cs.lebih.map(function (o) { return { kunci:'BPJS|' + o.kunci, asn:o.asn, bulan:o.bulan, jenis:o.jenis === 'KEKURANGAN TPP' ? 'KEKURANGAN TPP' : o.jenis, tppBulan:0, skpd:o.skpd || o.penyetor, nilai:o.nilai, setoran:o.nilai, n:0, status:'HANYA DI BPJS', ntpn:[o.ntpn || '(tanpa NTPN)'], ket:o.ket }; }) : [];
+        var tambahan = cs ? cs.lebih.map(function (o) { return { kunci:'BPJS|' + o.kunci, asn:o.asn, bulan:o.bulan, jenis:o.jenis === 'KEKURANGAN TPP' ? 'KEKURANGAN TPP' : o.jenis, tppBulan:0, skpd:o.skpd || o.penyetor, nilai:o.nilai, setoran:o.nilai, n:0, status:'HANYA DI BPJS', pilah:o.pilah || !file.adaPilah, daftar:[o], ntpn:[o.ntpn || '(tanpa NTPN)'], ket:o.ket }; }) : [];
         var semua = items.concat(tambahan), belum = B4.belumDibayar(semua, ST);
         // Jaga dobel bayar: iuran yang dulu dibayar dari daftar BPJS bisa muncul lagi dari data SIPATUH (atau sebaliknya) dengan kunci berbeda.
         var kel = function (x) { return x.asn + '|' + x.bulan + '|' + x.skpd + '|' + (/TPP/.test(x.jenis) ? 'T' : 'G'); }, dariB = function (x) { return /^BPJS\|/.test(x.kunci); }, sudahKel = {};
         (ST.riwayat || []).forEach(function (h) { h.items.forEach(function (x) { sudahKel[kel(x) + (dariB(x) ? '|B' : '|S')] = h.tgl; }); });
         belum.forEach(function (x) { var tg = sudahKel[kel(x) + (dariB(x) ? '|S' : '|B')]; if (tg) x.mungkinSudah = tg; });
-        HASIL = { items:belum, cs:cs, file:file, adaGaji:Object.keys(gaji).length, bulanTpp:Object.keys(tpp).map(Number) };
+        HASIL = { batal:Object.keys(batal).map(function (k) { return batal[k]; }), items:belum, cs:cs, file:file, adaGaji:Object.keys(gaji).length, bulanTpp:Object.keys(tpp).map(Number) };
+        if (!alasanBerubah() || !Object.keys(alasanB4).length) alasanB4 = JSON.parse(JSON.stringify(ST.alasan || {}));
         gambarHasil(); gambarUsulan();
       });
     };
 
+    /* Bulan bayar yang 4%-nya sudah beres, dari centang bulan atau riwayat. */
+    function lunasBulan(asn, m) { return (ST.bulan[asn] || []).indexOf(m) >= 0 || bulanRiwayat()[asn + '|' + m] === 'lunas'; }
+    function namaTpp(o) { var s = B4.bulanDisebut(o.ket); return (B4.LABEL[o.jenis] || o.jenis) + (/TPP/.test(o.jenis) && s.length ? ' ' + s.filter(function (m, i) { return s.indexOf(m) === i; }).map(NB).join(' & ') : ''); }
+    /* Beda antara daftar pilahan BPJS (sheet berkolom NILAI 4%) dan daftar setoran yang ditagih menurut SIPATUH. */
+    function koreksiB4(d) {
+      var ikut = {}, keluar = [], tambah = []; d.forEach(function (x) { (x.daftar || []).forEach(function (o) { ikut[o.kunci] = 1; if (!o.pilah) tambah.push({ o:o, sebab:namaSetor(x, o) + ', sudah disetor tetapi terlewat dari sheet BPKAD' }); }); });
+      HASIL.file.rows.forEach(function (o) { if (!o.pilah || ikut[o.kunci]) return;
+        keluar.push({ o:o, sebab:namaTpp(o) + (sudahB4(o.cocokKe || '-') || lunasBulan(o.asn, o.bulan) ? ', iuran 4% sudah dibayar sebelumnya' : o.cocokKe ? ', tidak termasuk tagihan ini' : ', tidak ada di data BPKAD') }); });
+      return { keluar:keluar, tambah:tambah };
+    }
+    /* Setoran tambahan untuk TPP yang kurang disebut menurut bulan di keterangannya. */
+    function namaSetor(x, o) { var s = B4.bulanDisebut(o.ket); return x.jenis === 'TPP' && o.nilai !== x.nilai && B4.jenisDari(o.ket) === 'KEKURANGAN TPP' ? 'Kekurangan TPP ' + NB(s[0] || x.tppBulan) : namaItem(x); }
+    function namaItem(x) { return (B4.LABEL[x.jenis] || x.jenis) + (x.tppBulan ? ' ' + NB(x.tppBulan) : ''); }
+    /* Yang boleh masuk Excel: ada setorannya, atau belum disetor tetapi dicentang (berkas sudah masuk, NTPN menyusul). */
+    function siapB4(d) { return d.filter(function (x) { return x.status === 'BELUM SETOR' || (x.status === 'BEDA' && /^[BS]$/.test(jawabB4(x) || '')) || adaSetoran([x]).length; }); }
+    function adaSetoran(d) { return d.filter(function (x) { return (x.daftar || []).length && (x.status === 'COCOK' || x.status === 'HANYA DI BPJS'); }); }
+
     function nSk(g) { var o = {}; g.items.forEach(function (x) { o[x.skpd] = 1; }); return Object.keys(o).length; }
-    function bawaan(x) { return x.mungkinSudah ? false : x.status === 'BELUM SETOR' || x.status === 'BEDA' ? false : x.status === 'HANYA DI BPJS' ? x.jenis !== 'TPP' : true; }
+    function bawaan(x) { var j = jawabB4(x); return j === null ? x.status !== 'HANYA DI BPJS' && !(x.status === 'BELUM SETOR' && ST.jawab[idC(x)] === 'T') : j !== '' && j !== 'T'; }
     var TANDA = { COCOK:['ok', '✓ cocok'], BEDA:['buruk', '⚠ beda nilai'], 'BELUM SETOR':['buruk', '⚠ belum setor'], 'HANYA DI BPJS':['waspada', 'hanya di BPJS'], '':['tidak', '–'] };
     function tanda(s) { var x = TANDA[s] || TANDA['']; return '<span class="' + x[0] + '">' + x[1] + '</span>'; }
     function gambarHasil() {
       var H = HASIL, el = $('b4Hasil');
       if (!H.items.length) return pesan(el, 'info', 'Tidak ada tagihan 4% yang belum dibayar untuk tahun ' + t + (H.bulanTpp.length ? '.' : ' (data TPP belum ada).'));
-      var grup = B4.rekap(H.items), pilih = {}; H.items.forEach(function (x) { pilih[x.kunci] = bawaan(x); });
+      H.items.forEach(pakaiJawab); var grup = B4.rekap(H.items), pilih = H.pilih = H.pilih || {}; H.items.forEach(function (x) { if (!(x.kunci in pilih)) pilih[x.kunci] = bawaan(x); });
+      var tanya = H.cs || H.items.some(function (x) { return x.mungkinSudah; }) ? H.items.map(function (x) { return { x:x, q:tanyaB4(x) }; }).filter(function (y) { return y.q; }) : [], belumJawab = tanya.filter(function (y) { return !ST.jawab[y.q.id]; });
       var hit = function (s) { return H.items.filter(function (x) { return x.status === s; }).length; };
       var ringkas = '<div class="ringkas"><div>Belum dibayar (1%)<b>' + rp(H.items.reduce(function (a, x) { return a + x.nilai; }, 0)) + '</b></div><div>Tagihan 4%<b>' + rp(H.items.reduce(function (a, x) { return a + x.nilai * 4; }, 0)) + '</b></div><div>Dipilih (4%)<b id="b4Pilih">0</b><small id="b4PilihN"></small></div>' +
         (H.cs ? '<div>Cek silang BPJS<b>' + hit('COCOK') + ' cocok</b><small>' + hit('BELUM SETOR') + ' belum setor · ' + hit('BEDA') + ' beda · ' + hit('HANYA DI BPJS') + ' hanya di BPJS</small></div>' : '<div>Cek silang BPJS<b>–</b><small>file BPJS tidak dipilih</small></div>') + '</div>';
-      var catatan = (!H.cs ? '<div class="info">Tanpa file BPJS, tagihan dihitung dari data SIPATUH saja. Sebelum membayar, sebaiknya pilih file setoran dari BPJS agar SKPD yang <b>belum setor 1%</b> ketahuan.</div>' : '') +
+      var catatan = (!H.cs ? '<div class="info">Tanpa file BPJS, tagihan dihitung dari data SIPATUH saja. Sebelum membayar, sebaiknya pilih file setoran dari BPJS agar SKPD yang <b>belum setor 1%</b> ketahuan.</div>' : H.file.adaPilah ? '<div id="b4Banding"></div>' : '') +
         (!H.adaGaji ? '<div class="peringatan">Data gaji terusan/susulan/rapel (file SIMGAJI) tidak ditemukan untuk bulan yang belum dibayar' + (H.cs ? '; setoran gaji terusan dll. diambil dari file BPJS (status "hanya di BPJS").' : '. Pilih file setoran BPJS agar setoran gaji terusan dll. ikut terhitung.') + '</div>' : '');
-      var ms = H.items.filter(function (x) { return x.mungkinSudah; }).length;
-      if (ms) catatan += '<div class="peringatan"><b>' + ms + ' baris mungkin sudah dibayar</b> (SKPD & bulan yang sama ada di riwayat). Tidak dicentang; cek dulu di rincian sebelum memilihnya.</div>';
       var tabel = '<div class="tabel" style="max-height:none"><table><thead><tr><th style="width:34px"></th><th>ASN</th><th>Bulan bayar</th><th>Uraian</th><th>SKPD</th><th>Iuran 1%</th><th>Iuran 4%</th>' + (H.cs ? '<th>Cek BPJS</th>' : '') + '</tr></thead><tbody>' +
         grup.map(function (g, gi) {
           var masalah = g.items.filter(function (x) { return x.status === 'BELUM SETOR' || x.status === 'BEDA'; }).length;
@@ -2868,12 +2954,52 @@ var namaTpp = {}; ((j && j.rows) || []).forEach(function (r) { namaTpp[String(r[
           (H.cs.lebih.length ? '<details><summary><b>' + H.cs.lebih.length + ' setoran ada di BPJS, tidak ada di data SIPATUH</b> (bisa ikut dipilih di tabel atas)</summary>' + tabelSetor(H.cs.lebih) + '</details>' : '') +
           (H.cs.induk.length ? '<details><summary>' + H.cs.induk.length + ' setoran gaji induk (tidak dibayar dari menu ini, hanya info)</summary>' + tabelSetor(H.cs.induk) + '</details>' : '');
       }
-      el.innerHTML = ringkas + catatan + '<h3>Pilih yang akan dibayar</h3>' + tabel +
-        '<div class="baris" style="margin-top:14px"><button id="b4Unduh">Unduh tagihan yang dipilih (Excel)</button><button class="ke2" id="b4Tandai">Tandai yang dipilih sudah dibayar</button></div>' + cek;
+      var susul = H.items.filter(function (x) { return x.status === 'BELUM SETOR' && !tanyaB4(x); });
+      if ((H.batal || []).length) catatan += '<div class="info"><b>Ditandai tidak dibayarkan, jadi tidak ditagih:</b> ' + H.batal.map(function (x) { return esc(x.skpd) + ' ' + x.asn + ' ' + esc(namaItem(x)) + ' ' + NB(x.bulan) + ' (iuran 1% ' + rp(x.nilai) + ')'; }).join('; ') + '. Tandanya diatur di menu Gaji.</div>';
+      if (susul.length) catatan += '<div class="info"><label style="display:block;cursor:pointer"><input type="checkbox" id="b4Susul"> <b>Ikutkan ' + susul.length + ' iuran yang ada di SIPATUH tetapi belum ada di data BPJS</b> (4% Rp ' + rp(susul.reduce(function (s, x) { return s + x.nilai * 4; }, 0)) + '). Selama NTPN-nya belum diisi, di Excel tertulis "menyusul".</label>' +
+        '<details' + (susul.length <= 6 ? ' open' : '') + ' style="margin:6px 0 0 24px"><summary>Rincian, hilangkan centang yang tidak jadi dibayar</summary>' + susul.map(function (x) { return '<label style="display:block;cursor:pointer;padding:4px 0"><input type="checkbox" class="b4C" data-k="' + esc(x.kunci) + '"> ' + esc(x.skpd) + ' · ' + x.asn + ' · ' + esc(namaItem(x)) + ' · iuran 1% ' + rp(x.nilai) + '</label>' + isianNtpn(x); }).join('') + '</details></div>';
+      var kotakTanya = function (y) { var j = ST.jawab[y.q.id] || ''; return '<div class="b4T" style="padding:12px 0;border-top:1px solid #e3ebe7"><b>' + esc(y.x.skpd) + '</b> · ' + (y.x.asn === 'PNS' ? 'PNS' : 'PPPK') + ' · ' + esc(y.x.status === 'HANYA DI BPJS' ? namaTpp(y.x.daftar[0]) : namaItem(y.x)) + ' · iuran 1% ' + rp(y.x.nilai) + '<div style="margin:4px 0 8px;max-width:92ch">' + esc(y.q.teks) + '</div><div class="baris" style="gap:8px">' +
+        y.q.opsi.map(function (o) { return '<button class="' + (j === o[0] ? '' : 'ke2') + ' kecil b4J" aria-pressed="' + (j === o[0]) + '" data-id="' + esc(y.q.id) + '" data-k="' + esc(y.x.kunci) + '" data-j="' + o[0] + '">' + (j === o[0] ? '✓ ' : '') + o[1] + '</button>'; }).join('') + (/^(TERUSAN|SUSULAN|RAPEL)$/.test(y.x.jenis) && y.q.id.charAt(0) === 'C' ? '<button class="ke2 kecil b4Peg" data-k="' + esc(y.x.kunci) + '">Pilih pegawai yang tidak dibayarkan</button>' : '') + '</div><div class="b4PegIsi" style="margin-top:8px"></div>' + (j === 'Y' && y.x.status === 'BELUM SETOR' ? isianNtpn(y.x) : '') + '</div>'; };
+      var sudahJawab = tanya.filter(function (y) { return ST.jawab[y.q.id]; }), banyak = belumJawab.filter(function (y) { return y.q.id.charAt(0) === 'E'; });
+      var htmlTanya = tanya.length ? '<div id="b4Tanya" style="margin:14px 0;padding:14px 16px;border:1px solid ' + (belumJawab.length ? '#e2c36b' : '#d5dfdb') + ';border-radius:10px;background:' + (belumJawab.length ? '#fffaf0' : '#fff') + '">' + (belumJawab.length ? '<h3 style="margin:0 0 4px">' + belumJawab.length + ' hal perlu jawaban Anda</h3><div style="margin-bottom:10px">Yang lain sudah diatur otomatis. Sebelum dijawab, baris ini tidak ikut dibayar.' + (banyak.length > 2 ? ' <button class="ke2 kecil" id="b4JSemua">Bayar semua ' + banyak.length + ' yang hanya ada di BPJS</button>' : '') + '</div>' + belumJawab.map(kotakTanya).join('') : '<b>✓ Semua pertanyaan sudah dijawab</b>') +
+        (sudahJawab.length ? '<details style="margin-top:10px"><summary>' + sudahJawab.length + ' sudah dijawab (klik untuk mengubah)</summary>' + sudahJawab.map(kotakTanya).join('') + '</details>' : '') + '</div>' : '';
+      el.innerHTML = ringkas + catatan + htmlTanya + '<h3>Pilih yang akan dibayar</h3>' + tabel + (H.cs ? '<div id="b4Alasan"></div>' : '') +
+        '<div class="baris" style="margin-top:14px">' + (H.cs ? '<button id="b4Kirim">Unduh Excel untuk BPJS (ZIP)</button><button id="b4Pdf">Unduh REKAP siap cetak (PDF)</button><button class="ke2" id="b4Unduh">Unduh arsip BPKAD, alasan lengkap (ZIP)</button>' : '<button id="b4Unduh">Unduh tagihan yang dipilih (Excel)</button>') + '<button class="ke2" id="b4Tandai">Tandai yang dipilih sudah dibayar</button></div>' + cek;
+      function ikutC(l, c) { var lama = salinST(); l.forEach(function (x) { if (c) delete ST.jawab[idC(x)]; else ST.jawab[idC(x)] = 'T'; pilih[x.kunci] = c; }); segar(); simpanB4(lama).then(null, function () { l.forEach(function (x) { pilih[x.kunci] = bawaan(x); }); segar(); }); }
+      if ($('b4Susul')) $('b4Susul').onchange = function () { ikutC(susul, this.checked); };
+      el.querySelectorAll('.b4C').forEach(function (c) { c.onchange = function () { ikutC(susul.filter(function (x) { return x.kunci === c.dataset.k; }), c.checked); }; });
+      function jawab(l) { var lama = salinST(); l.forEach(function (z) { ST.jawab[z.id] = z.j; pilih[z.k] = z.j !== 'T'; }); return simpanB4(lama).then(function () { gambarHasil(); }, function () { gambarHasil(); }); }
+      var itemK = function (k) { return H.items.filter(function (x) { return x.kunci === k; })[0]; };
+      el.querySelectorAll('.b4NBuka').forEach(function (c) { c.onchange = function () { c.closest('.b4N').querySelector('.baris').classList.toggle('sembunyi', !c.checked); }; });
+      el.querySelectorAll('.b4NSimpan').forEach(function (b) { b.onclick = function () { var k = b.closest('.b4N'), x = itemK(b.dataset.k), n = k.querySelector('.b4NNo').value.replace(/[\s.-]/g, '').toUpperCase(), tg = k.querySelector('.b4NTgl').value, s = salahNtpn(x, n, tg, Number(k.querySelector('.b4NJml').value.replace(/,\d\d$/, '').replace(/\D/g, '')));
+        if (s) return alert(s); var lama = salinST(); ST.ntpn[idC(x)] = { n:n, tgl:tg }; if (ST.jawab[idC(x)] === 'T') delete ST.jawab[idC(x)]; pilih[x.kunci] = true; simpanB4(lama).then(gambarHasil, function () { gambarHasil(); }); }; });
+      el.querySelectorAll('.b4NHapus').forEach(function (b) { b.onclick = function () { var lama = salinST(); delete ST.ntpn[idC(itemK(b.dataset.k))]; simpanB4(lama).then(gambarHasil, function () { gambarHasil(); }); }; });
+      if ($('b4Pdf')) $('b4Pdf').onclick = function () { if (!siapJawab()) return; var d = siapB4(dipilih()); if (!d.length) return alert('Belum ada yang dipilih.'); pdfRekapB4(d); };
+      el.querySelectorAll('.b4J').forEach(function (b) { b.onclick = function () { jawab([{ id:b.dataset.id, k:b.dataset.k, j:b.dataset.j }]); }; });
+      el.querySelectorAll('.b4Peg').forEach(function (b) { b.onclick = function () { var x = H.items.filter(function (y) { return y.kunci === b.dataset.k; })[0]; daftarTakBayar(b.closest('.b4T').querySelector('.b4PegIsi'), { bulan:x.bulan, jenis:x.jenis, skpd:x.skpd, asn:x.asn === 'PPPK' ? 'P3K' : '', berubah:function () { $('b4Hitung').click(); } }); }; });
+      if ($('b4JSemua')) $('b4JSemua').onclick = function () { jawab(banyak.map(function (y) { return { id:y.q.id, k:y.x.kunci, j:'Y' }; })); };
+      function siapJawab() { if (!belumJawab.length || confirm(belumJawab.length + ' pertanyaan belum dijawab, jadi baris itu tidak ikut dibayar.\n\nLanjut?')) return true; $('b4Tanya').scrollIntoView({ block:'center' }); return false; }
+      function gambarAlasan() {
+        var bag = masalahB4(siapB4(dipilih()), H.file).bag.filter(function (g) { return g[1].length; }); if (!bag.length) { $('b4Alasan').innerHTML = ''; return; }
+        $('b4Alasan').innerHTML = '<h3 style="margin-top:22px">Alasan baris yang perlu dijelaskan</h3><div class="info">Alasan diisi otomatis dari data setoran. Anda bisa mengubahnya sendiri, misalnya "gangguan bank". Kalau dikosongkan, kembali ke isian otomatis. Alasan muncul di kolom ALASAN, lembar KOREKSI, pada Excel arsip BPKAD. Tidak ikut di Excel untuk BPJS.</div>' +
+          bag.map(function (g) { return '<div style="margin:12px 0 4px"><b>' + g[2] + '. ' + esc(g[0]) + '</b></div><div class="tabel" style="max-height:none"><table><thead><tr><th>ASN</th><th>SKPD</th><th>Uraian</th><th>Iuran 1%</th><th>Keterangan SIPATUH</th><th>Alasan</th></tr></thead><tbody>' +
+            g[1].map(function (y) { return '<tr><td>' + y.x.asn + '</td><td>' + esc(y.x.skpd) + '</td><td>' + esc(y.x.uraian || namaItem(y.x)) + '</td><td class="n">' + rp(y.bp || y.bj) + '</td><td style="white-space:normal;min-width:200px;font-size:12.5px;color:var(--abu)">' + esc(y.ket) + '</td><td><textarea class="b4Al" rows="2" maxlength="200" aria-label="Alasan" data-id="' + esc(y.id) + '" data-auto="' + esc(y.auto) + '" style="width:280px;max-width:none;resize:vertical;font:inherit;font-size:13px;line-height:1.4;padding:7px 10px;border:1px solid #d5dfdb;border-radius:8px">' + esc(alasanB4[y.id] || y.auto) + '</textarea></td></tr>'; }).join('') + '</tbody></table></div>'; }).join('') +
+          '<div class="baris" style="margin-top:10px"><button class="ke2" id="b4AlSimpan">Simpan alasan</button><span id="b4AlTanda" class="tidak"></span></div>';
+        var tandai = function () { $('b4AlTanda').textContent = alasanBerubah() ? 'Belum disimpan' : Object.keys(alasanB4).length ? '✓ Perubahan tersimpan' : ''; }; tandai();
+        $('b4Alasan').querySelectorAll('.b4Al').forEach(function (c) { c.oninput = function () { var v = c.value.replace(/\s+/g, ' ').trim(); if (v && v !== c.dataset.auto) alasanB4[c.dataset.id] = v; else delete alasanB4[c.dataset.id]; tandai(); }; c.onblur = function () { if (!c.value.trim()) c.value = c.dataset.auto; }; });
+        $('b4AlSimpan').onclick = function () { simpanAlasanB4().then(tandai, function () {}); };
+      }
       function segar() {
+        if ($('b4Alasan')) gambarAlasan();
+        if ($('b4Susul')) { var ns = susul.filter(function (x) { return pilih[x.kunci]; }).length; $('b4Susul').checked = ns === susul.length; $('b4Susul').indeterminate = ns > 0 && ns < susul.length; }
         var tot = 0, n = 0; H.items.forEach(function (x) { if (pilih[x.kunci]) { tot += x.nilai * 4; n++; } });
         $('b4Pilih').textContent = rp(tot); $('b4PilihN').textContent = n + ' baris';
-        document.querySelectorAll('.b4CekI').forEach(function (c) { c.checked = !!pilih[c.dataset.k]; });
+        if ($('b4Banding')) { var j0 = function (l) { return l.reduce(function (s, x) { return s + x.nilai; }, 0) * 4; }, P = H.file.rows.filter(function (o) { return o.pilah; }), d = siapB4(dipilih()), ns4 = j0(d.filter(function (x) { return x.status === 'BELUM SETOR'; })), K = d.length ? koreksiB4(d) : { keluar:[], tambah:[] }, j = function (l) { return l.reduce(function (s, x) { return s + (x.o || x).nilai; }, 0) * 4; }, vb = j(P), kt = d.reduce(function (s, x) { return s + x.nilai; }, 0) * 4;
+          var daftar = function (l, kt) { return l.length ? '<li>' + l.length + ' setoran ' + kt + ' (4% Rp ' + rp(j(l)) + '): ' + l.slice(0, 8).map(function (x) { return esc((x.o.skpd || x.o.penyetor) + ' ' + x.o.asn + ' ' + rp(x.o.nilai)); }).join('; ') + (l.length > 8 ? '; …' : '') + '</li>' : ''; };
+          $('b4Banding').className = vb === kt && !K.keluar.length && !K.tambah.length && !ns4 ? 'info' : 'peringatan';
+          if (!d.length) { $('b4Banding').className = 'info'; $('b4Banding').textContent = 'Belum ada setoran yang dipilih untuk ditagih.'; return; }
+          $('b4Banding').innerHTML = 'Tagihan 4% versi BPJS <b>Rp ' + rp(vb) + '</b>, menurut SIPATUH <b>Rp ' + rp(kt) + '</b>.' + (K.keluar.length || K.tambah.length || ns4 ? '<ul style="margin:6px 0 0 18px">' + daftar(K.keluar, 'perlu dikeluarkan') + daftar(K.tambah, 'perlu ditambahkan') + (ns4 ? '<li>belum ada di data BPJS tetapi ikut dihitung (4% Rp ' + rp(ns4) + ')</li>' : '') + '</ul>' : ' Keduanya sama.'); }
+        document.querySelectorAll('.b4CekI, .b4C').forEach(function (c) { c.checked = !!pilih[c.dataset.k]; });
         document.querySelectorAll('.b4CekG').forEach(function (c) { var it = grup[Number(c.dataset.g)].items, k = it.filter(function (x) { return pilih[x.kunci]; }).length;
           c.checked = k === it.length; c.indeterminate = k > 0 && k < it.length; });
       }
@@ -2881,14 +3007,236 @@ var namaTpp = {}; ((j && j.rows) || []).forEach(function (r) { namaTpp[String(r[
       el.querySelectorAll('.b4CekG').forEach(function (c) { c.onchange = function () { grup[Number(c.dataset.g)].items.forEach(function (x) { pilih[x.kunci] = c.checked; }); segar(); }; });
       el.querySelectorAll('.b4Rinci').forEach(function (a) { a.onclick = function (e) { e.preventDefault(); el.querySelectorAll('.b4I[data-g="' + a.dataset.g + '"]').forEach(function (r) { r.classList.toggle('sembunyi'); }); }; });
       var dipilih = function () { return H.items.filter(function (x) { return pilih[x.kunci]; }); };
-      $('b4Unduh').onclick = function () { var d = dipilih(); if (!d.length) return alert('Belum ada yang dipilih.'); unduhTagihanB4(d, H.cs, 'Tagihan belum dibayar', null); catatUsulan(d, H.items); };
-      $('b4Tandai').onclick = function () { var d = dipilih(); if (!d.length) return alert('Belum ada yang dipilih.'); tandaiB4(d, lunasB4(d, H.items)); };
+      if ($('b4Kirim')) $('b4Kirim').onclick = function () { if (!siapJawab()) return;
+        var d = dipilih(), k = siapB4(d); if (!k.length) return alert('Belum ada baris yang setorannya ada di file BPJS.');
+        if (k.length < d.length && !confirm((d.length - k.length) + ' baris yang Anda centang nilainya beda dengan file BPJS dan pertanyaannya belum dijawab, jadi tidak ikut di Excel ini.\n\nLanjut?')) return;
+        unduhUntukBpjs(k, H.file); catatUsulan(k, H.items); };
+      $('b4Unduh').onclick = function () { if (!siapJawab()) return; var d = dipilih(); if (!d.length) return alert('Belum ada yang dipilih.'); if (H.cs && siapB4(d).length) { unduhUntukBpjs(siapB4(d), H.file, true); if (alasanBerubah()) simpanAlasanB4().then(gambarAlasan, function () {}); return; } unduhTagihanB4(d, H.cs, 'Tagihan belum dibayar', null); catatUsulan(d, H.items); };
+      $('b4Tandai').onclick = function () { if (!siapJawab()) return; var d = dipilih(); if (!d.length) return alert('Belum ada yang dipilih.'); tandaiB4(d, lunasB4(d, H.items)); };
       segar();
     }
     function tabelB4(a) { return '<div class="tabel"><table><thead><tr><th>ASN</th><th>Bulan bayar</th><th>Uraian</th><th>SKPD</th><th>Data SIPATUH</th><th>Setoran BPJS</th></tr></thead><tbody>' +
       a.map(function (x) { return '<tr><td>' + x.asn + '</td><td>' + NB(x.bulan) + '</td><td>' + esc(B4.LABEL[x.jenis] || x.jenis) + (x.tppBulan ? ' ' + NB(x.tppBulan) : '') + '</td><td>' + esc(x.skpd) + '</td><td class="n">' + rp(x.nilai) + '</td><td class="n">' + (x.setoran ? rp(x.setoran) : '-') + '</td></tr>'; }).join('') + '</tbody></table></div>'; }
     function tabelSetor(a) { return '<div class="tabel"><table><thead><tr><th>Tanggal</th><th>NTPN</th><th>ASN</th><th>Penyetor</th><th>Nilai</th><th>Keterangan</th></tr></thead><tbody>' +
       a.map(function (o) { return '<tr><td>' + ('0' + o.tgl.getDate()).slice(-2) + '-' + ('0' + (o.tgl.getMonth() + 1)).slice(-2) + '</td><td>' + esc(o.ntpn) + '</td><td>' + o.asn + '</td><td>' + esc(o.penyetor) + '</td><td class="n">' + rp(o.nilai) + '</td><td>' + esc(o.ket) + '</td></tr>'; }).join('') + '</tbody></table></div>'; }
+
+    /* Excel yang dikirim ke BPJS: REKAP, rincian setoran per NTPN (PNS, PPPK), dan KOREKSI terhadap daftar pilahan BPJS. */
+    var NAMA_SKPD = { BAPENDA:'BADAN PENDAPATAN DAERAH', BAPPERIDA:'BADAN PERENCANAAN PEMBANGUNAN, RISET DAN INOVASI DAERAH', BKPSDM:'BADAN KEPEGAWAIAN DAN PENGEMBANGAN SDM', BPBD:'BADAN PENANGGULANGAN BENCANA DAERAH', BPKAD:'BADAN PENGELOLAAN KEUANGAN DAN ASET DAERAH', KESBANGPOL:'BADAN KESATUAN BANGSA DAN POLITIK',
+      DINKES:'DINAS KESEHATAN', DINSOS:'DINAS SOSIAL', DISDIK:'DINAS PENDIDIKAN DAN KEBUDAYAAN', DISHUB:'DINAS PERHUBUNGAN', DISKAN:'DINAS PERIKANAN', DISKOMINFOSANDI:'DINAS KOMUNIKASI, INFORMATIKA DAN PERSANDIAN', DISPERKIMLH:'DINAS PERUMAHAN, KAWASAN PERMUKIMAN DAN LINGKUNGAN HIDUP', DISPOPAR:'DINAS KEPEMUDAAN, OLAHRAGA DAN PARIWISATA', DKUPP:'DINAS KOPERASI, UKM, PERINDUSTRIAN DAN PERDAGANGAN', DP3A:'DINAS PEMBERDAYAAN PEREMPUAN DAN PERLINDUNGAN ANAK', DPMD:'DINAS PEMBERDAYAAN MASYARAKAT DAN DESA', DPMPTSP:'DINAS PENANAMAN MODAL DAN PELAYANAN TERPADU SATU PINTU', DPPKB:'DINAS PENGENDALIAN PENDUDUK DAN KELUARGA BERENCANA', DPUPR:'DINAS PEKERJAAN UMUM DAN PENATAAN RUANG', DUKCAPIL:'DINAS KEPENDUDUKAN DAN PENCATATAN SIPIL', 'KETAHANAN PANGAN':'DINAS KETAHANAN PANGAN', 'RSUD PB':'RSUD PAMBALAH BATUNG', 'SATPOLPP&PK':'SATUAN POLISI PAMONG PRAJA DAN PEMADAM KEBAKARAN', SETDA:'SEKRETARIAT DAERAH' };
+    function namaSkpd(s) { return NAMA_SKPD[s] || s; }
+    /* dalam = true: berkas pencocokan BPKAD, lembar KOREKSI-nya lengkap: juga memuat yang belum ada setorannya, yang nilainya tidak sesuai, yang hanya ada di BPJS, dan ringkasan. */
+    /* Bulan bayar yang sudah lunas untuk TPP yang disebut keterangan setoran ('' bila belum / bukan TPP). */
+    var lamaLunas = function (jenis, ket, asn) { var s = /TPP/.test(jenis) ? B4.bulanDisebut(ket) : [], b = s.map(function (m) { return m === 12 ? 12 : m + 1; }); return b.length && b.every(function (m) { return lunasBulan(asn, m); }) ? b.filter(function (m, i) { return b.indexOf(m) === i; }).map(NB).join(' & ') : ''; };
+    /* Yang meragukan, ditanyakan ke admin. Jawaban disimpan (ST.jawab) supaya tidak ditanyakan lagi; kuncinya memuat nilai, jadi nilai berubah = ditanya lagi. */
+    function tanyaB4(x) {
+      var O = (x.daftar || [])[0], tg = O ? ('0' + O.tgl.getDate()).slice(-2) + ' ' + NB(O.tgl.getMonth() + 1) + ' ' + O.tgl.getFullYear() : '', asli = x.nilaiAsli || x.nilai;
+      if (x.mungkinSudah) return { id:'M|' + x.kunci + '=' + asli, teks:'Iuran SKPD ini untuk bulan yang sama sudah pernah ditandai dibayar ' + x.mungkinSudah + '. Tetap dibayar?', opsi:[['Y', 'Ya, bayar'], ['T', 'Tidak, sudah dibayar']] };
+      if (x.status === 'BEDA') return { id:'D|' + x.kunci + '=' + asli + '/' + x.setoran, teks:'Nilai tidak sama. SIPATUH ' + rp(asli) + ', setoran BPJS ' + rp(x.setoran) + '. Pakai yang mana?', opsi:[['B', 'Nilai BPJS'], ['S', 'Nilai SIPATUH'], ['T', 'Jangan dibayar dulu']] };
+      if (x.status === 'BELUM SETOR' && x.sebagian) return { id:idC(x), teks:'Baru disetor sebagian. Seharusnya ' + rp(x.nilai + sudahSetorB4(x)) + ', sudah disetor ' + rp(sudahSetorB4(x)) + ', sisa ' + rp(x.nilai) + '. Sisanya masih akan disetor?', opsi:[['Y', 'Ya, akan disetor'], ['T', 'Tidak, dihentikan']] };
+      if (x.status === 'HANYA DI BPJS' && O && !lamaLunas(O.jenis, O.ket, O.asn)) return { id:'E|' + O.kunci, teks:'Disetor ' + tg + ' tetapi tidak ada di SIPATUH ("' + String(O.ket || '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim() + '"). Iuran 4%-nya ikut dibayar?', opsi:[['Y', 'Ya, bayar'], ['T', 'Tidak']] };
+      return null;
+    }
+    /* Iuran yang belum disetor: 'T' = tidak jadi dibayar (mis. gaji terusan dihentikan). */
+    function idC(x) { return 'C|' + x.kunci + '=' + x.nilai; }
+    /* NTPN yang diisi admin untuk setoran yang belum ada di data BPJS: ST.ntpn[idC] = { n, tgl:'yyyy-mm-dd' }. Begitu NTPN itu muncul di data BPJS, data BPJS yang dipakai. */
+    function ntpnB4(x) { return x.status === 'BELUM SETOR' && ST.ntpn[idC(x)] || null; }
+    function tglNtpn(z) { var p = z.tgl.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+    function tglTulis(z) { return z.tgl.split('-').reverse().join('-'); }
+    function pasanganNtpn() { var o = {}; Object.keys(ST.ntpn).forEach(function (k) { o[ST.ntpn[k].n] = k.slice(2, k.lastIndexOf('=')); }); return o; }
+    function isianNtpn(x) { var z = ntpnB4(x), k = ' data-k="' + esc(x.kunci) + '"';
+      return '<div class="b4N"' + k + ' style="margin:2px 0 8px 24px">' + (z ? '<span class="ok">✓ Sudah disetor ' + tglTulis(z) + ', NTPN ' + esc(z.n) + '</span> <button class="ke2 kecil b4NHapus"' + k + '>Hapus NTPN</button>' :
+        '<label style="cursor:pointer"><input type="checkbox" class="b4NBuka"> Sudah disetor, isi NTPN</label><div class="baris sembunyi" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px;align-items:flex-end"><label style="flex:0 0 auto;width:auto;margin:0">NTPN<br><input class="b4NNo" maxlength="24" autocomplete="off" placeholder="16 huruf/angka" style="width:190px;text-transform:uppercase"></label><label style="flex:0 0 auto;width:auto;margin:0">Tanggal setor<br><input type="date" class="b4NTgl" style="width:170px"></label><label style="flex:0 0 auto;width:auto;margin:0">Jumlah disetor (Rp)<br><input class="b4NJml" inputmode="numeric" placeholder="lihat bukti setor" style="width:150px"></label><button class="b4NSimpan" style="flex:0 0 auto;width:auto"' + k + '>Simpan</button></div>') + '</div>'; }
+    /* Kembalikan teks kesalahan, atau '' bila bukti setor cocok. */
+    function salahNtpn(x, n, tgl, jml) {
+      if (!/^[A-Z0-9]{16}$/.test(n)) return 'NTPN harus 16 huruf/angka. Yang diisi ' + n.length + '.';
+      if (!/^\d{4}-\d\d-\d\d$/.test(tgl)) return 'Isi tanggal setornya.';
+      if (Number(tgl.slice(0, 4)) !== t) return 'Tanggal setor harus di tahun ' + t + '.';
+      if (tglNtpn({ tgl:tgl }) > new Date()) return 'Tanggal setor belum lewat. Periksa bukti setornya.';
+      if (!jml) return 'Isi jumlah yang tertulis di bukti setor.';
+      if (jml !== x.nilai) return 'Jumlah di bukti setor ' + rp(jml) + ', seharusnya ' + rp(x.nilai) + ' (' + (jml > x.nilai ? 'lebih ' : 'kurang ') + rp(Math.abs(jml - x.nilai)) + '). Belum disimpan, cek dulu ke SKPD.';
+      if (Object.keys(ST.ntpn).some(function (k) { return ST.ntpn[k].n === n && k !== idC(x); })) return 'NTPN ini sudah dipakai untuk iuran lain.';
+      var o = HASIL.file && HASIL.file.rows.filter(function (o) { return o.ntpn.toUpperCase() === n; })[0];
+      return o ? 'NTPN ini sudah ada di data BPJS: ' + (o.skpd || o.penyetor) + ' ' + o.asn + ' ' + rp(o.nilai) + '.' : ''; }
+    function alasanStop(x) { return x.jenis === 'TERUSAN' ? 'Gaji terusan dihentikan, jadi tidak dibayarkan' : namaItem(x) + ' tidak jadi dibayarkan'; }
+    /* Bagian yang sudah disetor dari iuran yang dipecah. */
+    function sudahSetorB4(x) { return HASIL.items.filter(function (y) { return y.kunci.indexOf(x.kunci + '#') === 0; }).reduce(function (s, y) { return s + y.nilai; }, 0) || pernahSebagian(x.kunci); }
+    function jawabB4(x) { var q = tanyaB4(x); return q ? ST.jawab[q.id] || '' : null; }
+    /* Nilai yang dipakai mengikuti jawaban: B = nilai setoran BPJS, selain itu nilai SIPATUH. */
+    function pakaiJawab(x) { if (x.status !== 'BEDA') return; x.nilaiAsli = x.nilaiAsli || x.nilai; x.nilai = jawabB4(x) === 'B' ? x.setoran : x.nilaiAsli; }
+    /* Baris yang perlu dijelaskan, dipakai bersama oleh layar dan Excel pencocokan. asn kosong = PNS dan PPPK. id = kunci tetap untuk menyimpan alasan. */
+    function masalahB4(d, file, asn) {
+      var S = HASIL.items.concat(HASIL.batal || []).filter(function (x) { return !asn || x.asn === asn; }), ditagih = {}, masukC = {}, jml = function (l, f) { return l.reduce(function (s, x) { return s + f(x); }, 0); }, kata = function (x) { return x.getDate() + ' ' + NB(x.getMonth() + 1) + ' ' + x.getFullYear(); };
+      d.forEach(function (x) { if (x.status === 'BELUM SETOR') masukC[x.kunci] = 1; });
+      d.forEach(function (x) { ditagih[x.kunci] = 1; });
+      var saudara = function (x) { return S.filter(function (y) { return y.kunci.indexOf(x.kunci + '#') === 0; }); }, dg = function (id, x, bp, bj, ntpn, auto, ket) { return { id:id, auto:auto, x:x, bp:bp, bj:bj, ntpn:ntpn, ket:ket }; };
+      var tak = [], beda = [], hanya = [];
+      // TPP yang disetor terlambat: bulan TPP yang disebut keterangannya jatuh di bulan bayar yang sudah lunas
+      var rapi = function (s) { return String(s || '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(); };
+      S.forEach(function (x) {
+        if (x.status === 'BELUM SETOR') { var q = saudara(x), m = jml(q, function (y) { return y.nilai; }) || (x.sebagian ? pernahSebagian(x.kunci) : 0), nt = [].concat.apply([], q.map(function (y) { return y.daftar.map(function (o) { return o.ntpn; }); })).join(', ');
+          var z = ntpnB4(x); tak.push(dg(x.kunci, x, x.nilai, 0, z ? z.n : masukC[x.kunci] ? 'menyusul' : '', (x.batal && x.alasan.length ? x.alasan.join('; ') : x.batal || ST.jawab[idC(x)] === 'T' ? alasanStop(x) : z ? 'Baru disetor ' + kata(tglNtpn(z)) + ', belum ada di data BPJS' : m ? 'Seharusnya ' + rp(x.nilai + m) + ', sudah disetor ' + rp(m) + '. Sisa ' + rp(x.nilai) + ' belum disetor' : 'Belum disetor SKPD, belum ada di data BPJS'), (masukC[x.kunci] ? 'Ikut ditagih' + (z ? '' : ', NTPN menyusul') : 'Tidak ikut ditagih') + (nt ? '. NTPN yang sudah disetor: ' + nt : ''))); }
+        else if (x.status === 'BEDA') beda.push(dg(x.kunci, x, x.nilaiAsli || x.nilai, x.setoran, (x.ntpn || []).join(', '), 'Setoran ' + (x.setoran > (x.nilaiAsli || x.nilai) ? 'lebih ' : 'kurang ') + rp(Math.abs(x.setoran - (x.nilaiAsli || x.nilai))) + ' dari data BPKAD', ditagih[x.kunci] ? 'Ikut ditagih, memakai nilai ' + (x.nilai === x.setoran ? 'setoran BPJS' : 'data BPKAD') : 'Tidak ikut ditagih, cek ke SKPD'));
+        else if (x.status === 'HANYA DI BPJS') { var o = x.daftar[0], ln = lamaLunas(o.jenis, o.ket, o.asn);
+          hanya.push(dg(o.kunci, { asn:x.asn, bulan:x.bulan, skpd:x.skpd, kunci:x.kunci, uraian:namaTpp(o) }, 0, x.nilai, x.ntpn.join(', '), ln ? 'Terlambat disetor: ' + namaTpp(o) + ' baru disetor ' + kata(o.tgl) + ', iuran 4% sudah dibayar di tagihan ' + ln : 'Disetor ' + kata(o.tgl) + ', tidak ditemukan di data TPP dan gaji SIPATUH', (ditagih[x.kunci] ? 'Ikut ditagih' : 'Tidak ikut ditagih') + '. ' + rapi(x.ket))); } });
+      var lagi = [], luput = [], Q = file.adaPilah ? koreksiB4(d) : { keluar:[], tambah:[] }, dariO = function (o, uraian) { return { asn:o.asn, bulan:o.bulan, skpd:o.skpd || o.penyetor, uraian:uraian }; };
+      Q.keluar.forEach(function (k) { if ((!asn || k.o.asn === asn) && /sudah dibayar/.test(k.sebab)) lagi.push(dg(k.o.kunci, dariO(k.o, namaTpp(k.o)), 0, k.o.nilai, k.o.ntpn, (function (ln) { return 'Sudah dibayar' + (ln ? ' di tagihan ' + ln : ' sebelumnya') + ', tertagih lagi oleh BPJS'; })(lamaLunas(k.o.jenis, k.o.ket, k.o.asn)), 'Disetor ' + kata(k.o.tgl) + '. Dikeluarkan dari tagihan')); });
+      Q.tambah.forEach(function (k) { if (!asn || k.o.asn === asn) luput.push(dg(k.o.kunci, dariO(k.o, k.sebab.split(',')[0]), k.o.nilai, 0, k.o.ntpn, 'Sudah disetor, terlewat dari sheet BPKAD', 'Disetor ' + kata(k.o.tgl) + '. Ditambahkan ke tagihan')); });
+      var bag = [[tak.some(function (y) { return ntpnB4(y.x); }) ? 'Belum ada di data BPJS' : 'Belum disetor', tak, 'C'], ['Ada setorannya, tetapi nilainya tidak sesuai', beda, 'D'], ['Ada di data BPJS, tidak ada di data BPKAD', hanya, 'E']];
+      if (file.adaPilah) bag = [['Tertagih lagi (iuran 4% sudah dibayar sebelumnya)', lagi, 'A'], ['Ada di sheet INDUK, belum masuk sheet BPKAD', luput, 'B']].concat(bag);
+      // status tiap bagian terhadap rencana bayar, ditulis di judulnya
+      var status = function (l, masuk) { var n = l.filter(masuk).length; return !l.length ? '' : n === l.length ? 'MASUK RENCANA BAYAR' : n ? 'SEBAGIAN MASUK RENCANA BAYAR' : 'TIDAK MASUK RENCANA BAYAR'; };
+      var st = { A:lagi.length ? 'DIKELUARKAN DARI RENCANA BAYAR' : '', B:status(luput, function () { return true; }), C:status(tak, function (y) { return masukC[y.x.kunci]; }), D:status(beda, function (y) { return ditagih[y.x.kunci]; }), E:status(hanya, function (y) { return ditagih[y.x.kunci]; }) };
+      bag.forEach(function (g) { if (st[g[2]]) g[0] += ' → ' + st[g[2]]; });
+      return { lagi:lagi, luput:luput, tak:tak, beda:beda, hanya:hanya, bag:bag, ditagih:ditagih };
+    }
+    /* PNS dan PPPK masing-masing satu Excel, ditambah satu Excel REKAP gabungan; dikirim dalam satu ZIP. */
+    function unduhUntukBpjs(d, file, dalam) {
+      muatExcelJS().then(function (ExcelJS) {
+        var bl = d.map(function (x) { return x.bulan; }).sort(function (p, q) { return p - q; }), akhir = '_' + NB(bl[0]) + (bl[0] !== bl[bl.length - 1] ? '-' + NB(bl[bl.length - 1]) : '') + '_' + t, ekor = dalam ? '_ARSIP_BPKAD' : '_untuk_BPJS', isiZip = [];
+        var ada = ['PNS', 'PPPK'].filter(function (a) { return d.some(function (x) { return x.asn === a; }) || (dalam && HASIL.items.some(function (x) { return x.asn === a && x.status; })); });
+        return ada.concat('').reduce(function (p, a) { return p.then(function () { return tulisExcel(bukuB4(ExcelJS, a ? d.filter(function (x) { return x.asn === a; }) : d, file, dalam, a)); }).then(function (buf) { isiZip.push({ nama:(dalam ? 'ARSIP_BPKAD_' : '') + (a ? 'Tagihan_4persen_' + a : 'REKAP_Tagihan_4persen') + akhir + '.xlsx', data:buf }); }); }, Promise.resolve())
+          .then(function () { return unduhZip(isiZip, 'Tagihan_BPJS_4persen' + akhir + ekor + '.zip'); });
+      }).catch(function (e) { alert(e.message || e); });
+    }
+    /* Isi REKAP: dipakai Excel dan PDF, jadi angkanya pasti sama. */
+    function dataRekapB4(d) {
+        var kata = function (x) { return x.getDate() + ' ' + NB(x.getMonth() + 1) + ' ' + x.getFullYear(); };
+        var susul = d.filter(function (x) { return x.status === 'BELUM SETOR'; }), masukC = {}; susul.forEach(function (x) { masukC[x.kunci] = 1; });
+        var baris = []; susul.forEach(function (x) { var z = ntpnB4(x), tg = z && tglNtpn(z), bl = z ? tg.getMonth() + 1 : x.bulan; baris.push({ asn:x.asn, bulan:bl, jenis:namaItem(x), skpd:x.skpd, susul:true, o:{ tgl:tg, ntpn:z ? z.n : 'menyusul', nilai:x.nilai, bulan:bl, akun:x.asn === 'PNS' ? '811113' : '811153', ket:z ? 'Setoran iuran 1% ' + namaItem(x) : 'NTPN menyusul' } }); });
+        var ikutS = d.filter(function (x) { return x.status === 'BEDA' && x.nilai !== x.setoran; }); // dibayar menurut nilai SIPATUH, bukan nilai setoran
+        ikutS.forEach(function (x) { var o = x.daftar[0]; baris.push({ asn:x.asn, bulan:o.bulan, jenis:namaItem(x), skpd:x.skpd, o:{ tgl:o.tgl, ntpn:x.ntpn.join(', '), nilai:x.nilai, bulan:o.bulan, akun:o.akun, ket:'Dibayar menurut data BPKAD (setoran BPJS ' + rp(x.setoran) + '). ' + o.ket } }); });
+        d.forEach(function (x) { if (!masukC[x.kunci] && ikutS.indexOf(x) < 0) x.daftar.forEach(function (o) { baris.push({ asn:x.asn, bulan:o.bulan, jenis:namaSetor(x, o), o:o, skpd:x.skpd }); }); });
+        baris.sort(function (p, q) { return (p.o.tgl ? 0 : 1) - (q.o.tgl ? 0 : 1) || p.o.tgl - q.o.tgl || String(p.skpd).localeCompare(q.skpd); });
+        var bertgl = baris.filter(function (b) { return b.o.tgl; }), masa = bertgl.length ? kata(bertgl[0].o.tgl) + ' – ' + kata(bertgl[bertgl.length - 1].o.tgl) : '–';
+        var grup = {}, urut = []; baris.forEach(function (b) { var k = b.asn + '|' + b.bulan + '|' + b.jenis, x = grup[k]; if (!x) { x = grup[k] = { asn:b.asn, bulan:b.bulan, jenis:b.jenis, v:0, isi:[] }; urut.push(x); } x.v += b.o.nilai; x.isi.push(b); });
+        var nomor = function (x) { return (/TPP/.test(x.jenis) ? 0 : 100) + B4.bulanDisebut(x.jenis).concat(0)[0] + (/^Kekurangan/.test(x.jenis) ? 0.5 : 0); };
+        urut.sort(function (p, q) { return (p.asn === q.asn ? 0 : p.asn === 'PNS' ? -1 : 1) || p.bulan - q.bulan || nomor(p) - nomor(q) || p.jenis.localeCompare(q.jenis); });
+        return { susul:susul, masukC:masukC, ikutS:ikutS, baris:baris, urut:urut, masa:masa };
+    }
+    /* REKAP gabungan PNS dan PPPK, PDF A4 tegak 1 halaman, siap dicetak dan dilampirkan. */
+    function pdfRekapB4(d) {
+      var Q = dataRekapB4(d), P = pdfBaru(), HIJAU = '1D4D41', ABU = '8A9691', GRS = 'B7C9C1', X0 = 36, KOL = [28, 88, 157, 58, 92, 100.28], x = KOL.reduce(function (a, l) { a.push(a[a.length - 1] + l); return a; }, [X0]), X1 = x[6], tengah = (X0 + X1) / 2, y = 48;
+      var jml = function (l, f) { return l.reduce(function (s, z) { return s + f(z); }, 0); }, v = function (z) { return z.v; }, n = function (z) { return z.isi.length; };
+      var U = ['PNS', 'PPPK'].map(function (a) { return { nama:a === 'PNS' ? 'PNS dan CPNS' : 'PPPK', l:Q.urut.filter(function (z) { return z.asn === a; }) }; }).filter(function (g) { return g.l.length; });
+      // tinggi baris menyesuaikan supaya selalu cukup satu halaman
+      var T = Math.min(20, (841.89 - 36 - 330) / Math.max(1, Q.urut.length + U.length)), uk = Math.min(9.5, T * 0.55);
+      [['PEMERINTAH KABUPATEN HULU SUNGAI UTARA', 11, 1, '333333', 15], ['BADAN PENGELOLAAN KEUANGAN DAN ASET DAERAH', 11, 1, '333333', 22], ['TAGIHAN IURAN BPJS KESEHATAN 4%', 14, 1, HIJAU, 15], ['Bidang Perbendaharaan · Tahun ' + t + ' · Dihitung dari setoran iuran 1% tanggal ' + Q.masa, 8.5, 0, '666666', 9]].forEach(function (s) { P.teks(s[0], tengah, y, { uk:s[1], tebal:s[2], warna:s[3], rata:'c' }); y += s[4]; });
+      P.garis(X0, y, X1, 1.5, 'D4A72C'); y += 24;
+      var kaki = function (teks, a, b, c, tg) { P.kotak(X0, y, X1 - X0, tg, 'EAF2EE', GRS); var d2 = y + tg / 2 + 3.4; P.teks(teks, X0 + 6, d2, { uk:9.5, tebal:1, warna:HIJAU }); P.teks(rp(a), (x[3] + x[4]) / 2, d2, { uk:9.5, tebal:1, warna:HIJAU, rata:'c' }); P.teks(rp(b), x[5] - 6, d2, { uk:9.5, miring:1, warna:'7A8580', rata:'r' }); P.teks(rp(c), X1 - 6, d2, { uk:9.5, tebal:1, warna:HIJAU, rata:'r' }); y += tg; };
+      U.forEach(function (g, gi) {
+        P.teks((U.length > 1 ? String.fromCharCode(65 + gi) + '. ' : '') + g.nama.toUpperCase(), X0, y, { uk:11, tebal:1, warna:HIJAU }); y += 7;
+        [['NO'], ['BULAN SETOR'], ['URAIAN'], ['JUMLAH', 'SETORAN'], ['DASAR HITUNG', 'IURAN 1% (Rp)'], ['YANG DIBAYAR', 'IURAN 4% (Rp)']].forEach(function (k, i) { P.kotak(x[i], y, KOL[i], 28, i === 4 ? ABU : HIJAU, GRS); k.forEach(function (s, j) { P.teks(s, x[i] + KOL[i] / 2, y + (k.length > 1 ? 12 + j * 10.5 : 17), { uk:8.5, tebal:1, warna:'FFFFFF', rata:'c' }); }); }); y += 28;
+        g.l.forEach(function (z, i) { KOL.forEach(function (l, j) { P.kotak(x[j], y, l, T, i % 2 ? 'F7FAF8' : 'FFFFFF', GRS); }); var d1 = y + T / 2 + uk * 0.35;
+          P.teks(String(i + 1), x[0] + KOL[0] / 2, d1, { uk:uk, rata:'c' }); P.teks(NB(z.bulan) + ' ' + t, x[1] + 6, d1, { uk:uk }); P.teks(z.jenis, x[2] + 6, d1, { uk:uk }); P.teks(rp(z.isi.length), (x[3] + x[4]) / 2, d1, { uk:uk, rata:'c' });
+          P.teks(rp(z.v), x[5] - 6, d1, { uk:uk, miring:1, warna:'7A8580', rata:'r' }); P.teks(rp(z.v * 4), X1 - 6, d1, { uk:uk, tebal:1, rata:'r' }); y += T; });
+        kaki('Jumlah ' + g.nama, jml(g.l, n), jml(g.l, v), jml(g.l, v) * 4, T + 2); y += 24; });
+      y -= 10; var s1 = jml(Q.urut, v); kaki('Jumlah seluruhnya', Q.baris.length, s1, s1 * 4, 22); y += 10;
+      P.kotak(X0, y, X1 - X0, 30, HIJAU); P.teks('TOTAL TAGIHAN YANG DIBAYAR (IURAN 4%)', X0 + 8, y + 19, { uk:11, tebal:1, warna:'FFFFFF' }); P.teks('Rp ' + rp(s1 * 4), X1 - 8, y + 19.5, { uk:13, tebal:1, warna:'FFFFFF', rata:'r' }); y += 46;
+      ['Yang dibayar hanya iuran 4% yang ditanggung pemerintah daerah (iuran 1% × 4). Iuran 1% dipotong dari pegawai dan disetor', 'terpisah oleh SKPD, dicantumkan hanya sebagai dasar hitung. Gaji induk tidak termasuk.'].forEach(function (s) { P.teks(s, X0, y, { uk:8, miring:1, warna:'777777' }); y += 11; });
+      var bl = d.map(function (z) { return z.bulan; }).sort(function (p, q) { return p - q; }), nama = 'REKAP_Tagihan_4persen_' + NB(bl[0]) + (bl[0] !== bl[bl.length - 1] ? '-' + NB(bl[bl.length - 1]) : '') + '_' + t;
+      simpanBlob(P.blob(nama), nama + '.pdf');
+    }
+    /* asn 'PNS' / 'PPPK' = rincian per bulan dan KOREKSI golongan itu; kosong = berkas REKAP saja (keduanya). */
+    function bukuB4(ExcelJS, d, file, dalam, asn) {
+        file = { adaPilah:file.adaPilah, rows:file.rows.filter(function (o) { return !asn || o.asn === asn; }) };
+        var koreksi = function () { var K = koreksiB4(d), saring = function (l) { return l.filter(function (x) { return x.o.asn === asn; }); }; return { keluar:saring(K.keluar), tambah:saring(K.tambah) }; };
+        var wb = new ExcelJS.Workbook(); wb.creator = 'BPKAD HSU';
+        var HIJAU = 'FF1D4D41', EMAS = 'FFD4A72C', MUDA = 'FFEAF2EE', garis = { style:'thin', color:{ argb:'FFB7C9C1' } }, kotak = { top:garis, left:garis, bottom:garis, right:garis }, isi = function (w) { return { type:'pattern', pattern:'solid', fgColor:{ argb:w } }; };
+        var huruf = function (uk, tebal, warna) { return { name:'Calibri', size:uk, bold:!!tebal, color:{ argb:warna || 'FF222222' } }; }, L = function (c) { return String.fromCharCode(64 + c); };
+        var tgl = function (x) { return new Date(Date.UTC(x.getFullYear(), x.getMonth(), x.getDate())); }, kata = function (x) { return x.getDate() + ' ' + NB(x.getMonth() + 1) + ' ' + x.getFullYear(); };
+        var Q = dataRekapB4(d), susul = Q.susul, masukC = Q.masukC, ikutS = Q.ikutS, baris = Q.baris, urut = Q.urut, masa = Q.masa;
+
+        /* Lembar baru dengan kop yang sama. kol: [judul, lebar, rata, format] */
+        function lembar(nama, judul, sub, kol, tegak) {
+          var W = wb.addWorksheet(nama, { pageSetup:{ paperSize:9, orientation:tegak ? 'portrait' : 'landscape', fitToPage:true, fitToWidth:1, fitToHeight:0, horizontalCentered:true, margins:{ left:0.4, right:0.4, top:0.5, bottom:0.6, header:0.3, footer:0.3 } }, headerFooter:{ oddFooter:'&L&8' + nama + '&R&8Halaman &P dari &N' }, views:[{ showGridLines:false }] }), n = kol.length;
+          kol.forEach(function (k, i) { W.getColumn(i + 1).width = k[1]; });
+          [['PEMERINTAH KABUPATEN HULU SUNGAI UTARA', 11, 'FF333333'], ['BADAN PENGELOLAAN KEUANGAN DAN ASET DAERAH', 11, 'FF333333'], [judul, 14, HIJAU], [sub, 10, 'FF666666']].forEach(function (s, i) { W.mergeCells(i + 1, 1, i + 1, n); var c = W.getCell(i + 1, 1); c.value = s[0]; c.font = huruf(s[1], i < 3, s[2]); c.alignment = { horizontal:'center', vertical:'middle' }; });
+          W.getRow(3).height = 22; W.getRow(5).height = 6; for (var c = 1; c <= n; c++) W.getCell(5, c).border = { bottom:{ style:'medium', color:{ argb:EMAS } } };
+          var X = { W:W, r:7 };
+          X.bagian = function (teks) { W.mergeCells(X.r, 1, X.r, n); var c = W.getCell(X.r, 1); c.value = teks; c.font = huruf(11, true, HIJAU); W.getRow(X.r).height = 20; X.r++; };
+          X.kepala = function () { kol.forEach(function (k, i) { var c = W.getCell(X.r, i + 1); c.value = k[0]; c.font = huruf(10, true, 'FFFFFFFF'); c.fill = isi(HIJAU); c.border = kotak; c.alignment = { horizontal:'center', vertical:'middle', wrapText:true }; }); W.getRow(X.r).height = 26; X.r++; };
+          X.data = function (v, i) { v = v.map(function (z) { return typeof z === 'string' ? namaSkpd(z) : z; }); kol.forEach(function (k, j) { var c = W.getCell(X.r, j + 1), z = v[j]; if (typeof z === 'function') z = z(X.r); c.value = z; c.font = huruf(10); c.border = kotak; if (k[3]) c.numFmt = k[3]; if (i % 2) c.fill = isi('FFF7FAF8');
+            c.alignment = k[2] === 'c' ? { horizontal:'center', vertical:'middle' } : k[2] === 'r' ? { horizontal:'right', vertical:'middle', indent:1 } : { horizontal:'left', vertical:'middle', wrapText:true, indent:1 }; });
+            var pj = kol.reduce(function (m, k, j) { return k[2] || typeof v[j] !== 'string' ? m : Math.max(m, Math.ceil(v[j].length * 1.08 / (k[1] - 2))); }, 1); W.getRow(X.r).height = 4 + 13.5 * pj; X.r++; };
+          /* Kepala tabel ringkasan: uraian selebar kolom 1..sampai, lalu judul angka. */
+          X.kepalaRingkas = function (teks, sampai) { for (var c = 1; c < sampai + teks.length; c++) { var s = W.getCell(X.r, c); s.fill = isi(HIJAU); s.border = kotak; s.font = huruf(10, true, 'FFFFFFFF'); s.alignment = { horizontal:'center', vertical:'middle' }; if (c === 1 || c > sampai) s.value = teks[c === 1 ? 0 : c - sampai]; } W.mergeCells(X.r, 1, X.r, sampai); W.getRow(X.r).height = 22; return ++X.r; };
+          /* jumlah: { kolom: [rumus, hasil] } */
+          X.jumlah = function (teks, sampai, jumlah, kuat) { for (var c = 1; c <= n; c++) { var s = W.getCell(X.r, c); s.fill = isi(kuat ? HIJAU : MUDA); s.border = kotak; s.font = huruf(kuat ? 11 : 10, true, kuat ? 'FFFFFFFF' : HIJAU); s.alignment = { vertical:'middle', horizontal:'right', indent:1 }; }
+            W.mergeCells(X.r, 1, X.r, sampai); W.getCell(X.r, 1).value = teks; W.getCell(X.r, 1).alignment = { vertical:'middle', horizontal:'left', indent:1 };
+            Object.keys(jumlah).forEach(function (c) { var s = W.getCell(X.r, Number(c)); s.value = { formula:jumlah[c][0], result:jumlah[c][1] }; s.numFmt = '#,##0'; }); W.getRow(X.r).height = kuat ? 24 : 20; return X.r++; };
+          return X;
+        }
+        var plus = function (r, c) { return r.map(function (x) { return L(c) + x; }).join('+'); }, jml = function (l, f) { return l.reduce(function (s, x) { return s + f(x); }, 0); }, v = function (x) { return x.v; }, vo = function (x) { return x.o.nilai; };
+        var kali4 = function (kolom, nilai) { return function (r) { return { formula:L(kolom) + r + '*4', result:nilai * 4 }; }; }, sebutan = { PNS:'PNS DAN CPNS', PPPK:'PPPK' };
+
+        // Lembar REKAP: di berkas PNS / PPPK hanya golongan itu, di berkas REKAP keduanya
+        var R = lembar('REKAP', 'TAGIHAN IURAN BPJS KESEHATAN 4%' + (asn ? ' ' + sebutan[asn] : ''), 'Bidang Perbendaharaan · Tahun ' + t + ' · Dihitung dari setoran iuran 1% tanggal ' + masa, [['NO', 6, 'c'], ['BULAN SETOR', 18], ['URAIAN', 32], ['JUMLAH SETORAN', 12, 'c'], ['DASAR HITUNG\nIURAN 1% (Rp)', 19, 'r', '#,##0'], ['YANG DIBAYAR\nIURAN 4% (Rp)', 21, 'r', '#,##0']], true), tot = [];
+        // yang dibayar hanya 4%: kolom 1% dibuat abu-abu, kolom 4% tebal, dan baris total hanya memuat 4%
+        var ABU = 'FF8A9691', redup = function (dari, sampai, kepala) { for (var i = dari; i < sampai; i++) { var c5 = R.W.getCell(i, 5), c6 = R.W.getCell(i, 6); if (kepala) c5.fill = isi(ABU); else { c5.font = { name:'Calibri', size:10, italic:true, color:{ argb:'FF7A8580' } }; c6.font = huruf(10, true); } } };
+        ['PNS', 'PPPK'].forEach(function (a) { var U = urut.filter(function (x) { return x.asn === a; }); if (!U.length) return;
+          if (!asn) R.bagian((tot.length ? 'B. ' : 'A. ') + sebutan[a]); R.kepala(); redup(R.r - 1, R.r, true); R.W.getRow(R.r - 1).height = 30; var awal = R.r;
+          U.forEach(function (x, i) { R.data([i + 1, NB(x.bulan) + ' ' + t, x.jenis, x.isi.length, x.v, kali4(5, x.v)], i); });
+          var s = function (c) { return 'SUM(' + L(c) + awal + ':' + L(c) + (R.r - 1) + ')'; };
+          tot.push(R.jumlah('Jumlah ' + (a === 'PNS' ? 'PNS dan CPNS' : 'PPPK'), 3, { 4:[s(4), jml(U, function (x) { return x.isi.length; })], 5:[s(5), jml(U, v)], 6:[s(6), jml(U, v) * 4] })); redup(awal, R.r); R.W.getCell(R.r - 1, 4).alignment = { horizontal:'center', vertical:'middle' }; R.r++; });
+        if (!asn) { R.jumlah('Jumlah seluruhnya', 3, { 4:[plus(tot, 4), baris.length], 5:[plus(tot, 5), jml(baris, vo)], 6:[plus(tot, 6), jml(baris, vo) * 4] }); redup(R.r - 1, R.r); R.W.getCell(R.r - 1, 4).alignment = { horizontal:'center', vertical:'middle' }; tot = [R.r - 1]; R.r++; }
+        R.jumlah('TOTAL TAGIHAN YANG DIBAYAR (IURAN 4%)', 5, { 6:[plus(tot, 6), jml(baris, vo) * 4] }, true); R.W.getCell(R.r - 1, 6).font = huruf(13, true, 'FFFFFFFF'); R.W.getRow(R.r - 1).height = 28;
+        R.W.mergeCells(R.r + 1, 1, R.r + 1, 6); R.W.getCell(R.r + 1, 1).value = 'Yang dibayar hanya iuran 4% yang ditanggung pemerintah daerah (iuran 1% x 4). Iuran 1% dipotong dari pegawai dan disetor terpisah oleh SKPD, dicantumkan hanya sebagai dasar hitung. Gaji induk tidak termasuk.' + (asn ? ' Rincian per NTPN ada di lembar berikutnya.' : ''); R.W.getCell(R.r + 1, 1).alignment = { wrapText:true, vertical:'top' }; R.W.getRow(R.r + 1).height = 28; R.W.getCell(R.r + 1, 1).font = { name:'Calibri', italic:true, size:9, color:{ argb:'FF777777' } };
+        if (!asn) return wb;
+
+        // Satu lembar per bulan setor: TPP per bulan, lalu terusan/susulan/rapel/kekurangan, tiap bagian ada jumlahnya
+        ['PNS', 'PPPK'].forEach(function (a) { for (var m = 1; m <= 12; m++) { (function (m) {
+          var U = urut.filter(function (x) { return x.asn === a && x.bulan === m; }); if (!U.length) return;
+          var bagian = U.filter(function (x) { return /^TPP/.test(x.jenis); }).map(function (x) { return { judul:x.jenis, isi:x.isi }; });
+          var lain = U.filter(function (x) { return !/^TPP/.test(x.jenis); }); if (lain.length) bagian.push({ judul:'Gaji terusan, susulan, rapel, dan kekurangan', isi:[].concat.apply([], lain.map(function (x) { return x.isi; })) });
+          var W = lembar(NB(m).toUpperCase(), 'SETORAN IURAN 1% ' + sebutan[a], 'Bulan setor ' + NB(m) + ' ' + t + ' · Akun ' + U[0].isi[0].o.akun, [['NO', 6, 'c'], ['TANGGAL SETOR', 15, 'c', 'dd/mm/yyyy'], ['NTPN', 22, 'c'], ['SKPD', 44], ['JENIS', 25], ['IURAN 1% (Rp)', 16, 'r', '#,##0'], ['IURAN 4% (Rp)', 16, 'r', '#,##0'], ['KETERANGAN SETORAN', 66]]), tot = [], semua = jml(U, v);
+          bagian.forEach(function (g, gi) { W.bagian(L(gi + 1) + '. ' + g.judul); W.kepala(); var awal = W.r, j = jml(g.isi, vo);
+            g.isi.forEach(function (x, i) { W.data([i + 1, x.o.tgl ? tgl(x.o.tgl) : 'menyusul', x.o.ntpn, x.skpd, x.jenis, x.o.nilai, kali4(6, x.o.nilai), x.o.ket.replace(/&amp;/g, '&').replace(/\s+/g, ' ')], i); });
+            tot.push(W.jumlah('Jumlah ' + g.judul, 5, { 6:['SUM(F' + awal + ':F' + (W.r - 1) + ')', j], 7:['SUM(G' + awal + ':G' + (W.r - 1) + ')', j * 4] })); W.r++; });
+          W.jumlah('TOTAL ' + NB(m).toUpperCase(), 5, { 6:[plus(tot, 6), semua], 7:[plus(tot, 7), semua * 4] }, true);
+        })(m); } });
+
+        if (file.adaPilah && !dalam) { var K = koreksi();
+          // yang dinyatakan tidak jadi dibayar: hanya keterangan, tidak ikut dijumlah; tanpa nama dan alasan pribadi
+          var stop = (HASIL.batal || []).concat(HASIL.items).filter(function (x) { return x.asn === asn && x.batal || x.asn === asn && x.status === 'BELUM SETOR' && ST.jawab[idC(x)] === 'T' && d.indexOf(x) < 0; });
+          if (K.keluar.length || K.tambah.length || susul.length || ikutS.length || stop.length) {
+            var Z = lembar('KOREKSI', 'KOREKSI DATA KIRIMAN BPJS ' + sebutan[asn], 'Perbedaan daftar pilahan BPJS dengan tagihan BPKAD', [['NO', 6, 'c'], ['TANGGAL SETOR', 15, 'c', 'dd/mm/yyyy'], ['NTPN', 22, 'c'], ['ASN', 8, 'c'], ['SKPD', 44], ['IURAN 1% (Rp)', 16, 'r', '#,##0'], ['IURAN 4% (Rp)', 16, 'r', '#,##0'], ['ALASAN', 58]]), P = file.rows.filter(function (o) { return o.pilah; }), np = P.reduce(function (s, o) { return s + o.nilai; }, 0), tk = [];
+            var susulan = function (sudah) { return baris.filter(function (b) { return b.susul && !!b.o.tgl === sudah; }).map(function (b) { return { o:{ tgl:b.o.tgl, ntpn:b.o.ntpn, asn:b.asn, skpd:b.skpd, nilai:b.o.nilai }, sebab:b.jenis + (sudah ? ', baru disetor ' + kata(b.o.tgl) : ', NTPN menyusul') }; }); };
+            [['Dikeluarkan: tertagih lagi, iuran 4% sudah dibayar', K.keluar, -1], ['Ditambahkan: ada di sheet INDUK, belum masuk sheet BPKAD', K.tambah, 1], ['Menyusul: setoran yang NTPN-nya menyusul', susulan(false), 1], ['Baru disetor: belum ada di data kiriman BPJS', susulan(true), 1], ['Disesuaikan: dibayar menurut nilai data BPKAD', ikutS.map(function (x) { return { o:{ tgl:x.daftar[0].tgl, ntpn:x.ntpn.join(', '), asn:x.asn, skpd:x.skpd, nilai:x.nilai - x.setoran }, sebab:namaItem(x) + ', data BPKAD ' + rp(x.nilai) + ', setoran ' + rp(x.setoran) }; }), 1]].forEach(function (g) { if (!g[1].length) return; Z.bagian(g[2] < 0 && !g[1].every(function (x) { return /sudah dibayar/.test(x.sebab); }) ? 'Dikeluarkan dari tagihan' : g[0]); Z.kepala(); var awal = Z.r, j = jml(g[1], vo) * g[2];
+              g[1].forEach(function (x, i) { var o = x.o; Z.data([i + 1, o.tgl ? tgl(o.tgl) : 'menyusul', o.ntpn, o.asn, o.skpd || o.penyetor, g[2] * o.nilai, kali4(6, g[2] * o.nilai), x.sebab], i); });
+              tk.push({ kata:g[0].split(':')[0], g:g, j:j, r:Z.jumlah('Jumlah ' + g[0].split(':')[0].toLowerCase(), 5, { 6:['SUM(F' + awal + ':F' + (Z.r - 1) + ')', j], 7:['SUM(G' + awal + ':G' + (Z.r - 1) + ')', j * 4] }) }); Z.r++; });
+            if (stop.length) { Z.bagian('Keterangan: tidak dibayarkan (tidak termasuk tagihan)'); Z.kepala();
+              stop.forEach(function (x, i) { Z.data([i + 1, '-', '-', x.asn, x.skpd, x.nilai, kali4(6, x.nilai), alasanStop(x)], i); }); Z.r++; }
+            // ringkasan pengurangan dan penambahan: dari tagihan versi BPJS ke tagihan BPKAD
+            Z.bagian('RINGKASAN PENGURANGAN DAN PENAMBAHAN'); var NAMA = { Dikeluarkan:'Dikurangi: ' + (tk.length && /sudah dibayar/.test(JSON.stringify(K.keluar.map(function (x) { return x.sebab; }))) ? 'tertagih lagi, iuran 4% sudah dibayar' : 'dikeluarkan dari tagihan'), Ditambahkan:'Ditambah: ada di sheet INDUK, belum masuk sheet BPKAD', Menyusul:'Ditambah: setoran yang NTPN-nya menyusul', 'Baru disetor':'Ditambah: baru disetor, belum ada di data kiriman BPJS', Disesuaikan:'Disesuaikan: dibayar menurut nilai data BPKAD' };
+            var b0 = Z.kepalaRingkas(['URAIAN', 'IURAN 1% (Rp)', 'IURAN 4% (Rp)'], 5); Z.jumlah('Tagihan menurut BPJS', 5, { 6:[String(np), np], 7:['F' + b0 + '*4', np * 4] });
+            tk.forEach(function (k) { Z.jumlah(NAMA[k.kata], 5, { 6:['F' + k.r, k.j], 7:['G' + k.r, k.j * 4] }); });
+            Z.jumlah('TAGIHAN MENURUT BPKAD (sama dengan REKAP)', 5, { 6:['SUM(F' + b0 + ':F' + (Z.r - 1) + ')', jml(baris, vo)], 7:['SUM(G' + b0 + ':G' + (Z.r - 1) + ')', jml(baris, vo) * 4] }, true);
+            for (var br = b0; br < Z.r; br++) Z.W.getCell(br, 8).style = {};
+          } }
+        if (dalam) {
+          var T = lembar('KOREKSI', 'KOREKSI DATA SETORAN BPJS ' + sebutan[asn], 'Perbandingan data BPKAD (SIPATUH) dengan data setoran BPJS', [['NO', 6, 'c'], ['ASN', 8, 'c'], ['BULAN SETOR', 17], ['SKPD', 40], ['URAIAN', 26], ['1% MENURUT BPKAD (Rp)', 18, 'r', '#,##0'], ['1% MENURUT BPJS (Rp)', 18, 'r', '#,##0'], ['SELISIH 1% (Rp)', 16, 'r', '#,##0'], ['SELISIH 4% (Rp)', 16, 'r', '#,##0'], ['NTPN', 22, 'c'], ['ALASAN', 48], ['KETERANGAN', 56]]);
+          var M = masalahB4(d, file, asn), lagi = M.lagi, luput = M.luput, tak = M.tak, beda = M.beda, hanya = M.hanya, bag = M.bag, baj = {};
+          bag.forEach(function (g, gi) { T.bagian(L(gi + 1) + '. ' + g[0]);
+            if (!g[1].length) { T.W.mergeCells(T.r, 1, T.r, 12); T.W.getCell(T.r, 1).value = 'Tidak ada.'; T.W.getCell(T.r, 1).font = { name:'Calibri', italic:true, size:10, color:{ argb:'FF777777' } }; T.r += 2; return; }
+            T.kepala(); var awal = T.r; g[1].forEach(function (y, i) { T.data([i + 1, y.x.asn, NB(y.x.bulan) + ' ' + t, y.x.skpd, y.x.uraian || namaItem(y.x), y.bp, y.bj, function (r) { return { formula:'G' + r + '-F' + r, result:y.bj - y.bp }; }, kali4(8, y.bj - y.bp), y.ntpn, alasanB4[y.id] || y.auto, y.ket], i); });
+            var jm = {}; [[6, jml(g[1], function (y) { return y.bp; })], [7, jml(g[1], function (y) { return y.bj; })], [8, jml(g[1], function (y) { return y.bj - y.bp; })], [9, jml(g[1], function (y) { return y.bj - y.bp; }) * 4]].forEach(function (c) { jm[c[0]] = ['SUM(' + L(c[0]) + awal + ':' + L(c[0]) + (T.r - 1) + ')', c[1]]; });
+            baj[g[2]] = T.jumlah('Jumlah', 5, jm); T.r++; });
+          if (file.adaPilah) { // ringkasan: dari tagihan versi BPJS ke tagihan versi BPKAD, lalu ke yang bisa dibayar sekarang
+            var n1 = function (l, k) { return jml(l, function (y) { return y[k]; }); }, bpjs1 = jml(file.rows.filter(function (o) { return o.pilah; }), function (o) { return o.nilai; }), siap = jml(baris, vo), takB = tak.filter(function (y) { return !masukC[y.x.kunci]; }), bedaB = beda.filter(function (y) { return !M.ditagih[y.x.kunci]; }), bedaS = beda.filter(function (y) { return !(M.ditagih[y.x.kunci] && y.x.nilai === y.x.setoran); }), belum = n1(takB, 'bp') + n1(bedaB, 'bp'), bpkad1 = siap + belum;
+            var W = T.W, rs = [], garisR = function (teks, rumus, nilai, kuat) { W.mergeCells(T.r, 1, T.r, 5); [teks, null, null, null, null, rumus ? { formula:rumus, result:nilai } : nilai, { formula:'F' + T.r + '*4', result:nilai * 4 }].forEach(function (z, k) { var c = W.getCell(T.r, k + 1); if (z !== null) c.value = z; c.border = kotak; c.font = huruf(kuat ? 11 : 10, kuat, kuat ? 'FFFFFFFF' : null); if (kuat) c.fill = isi(HIJAU); c.alignment = { horizontal:k < 5 ? 'left' : 'right', vertical:'middle', indent:1 }; if (k > 4) c.numFmt = '#,##0'; }); W.getRow(T.r).height = kuat ? 22 : 18; rs.push(T.r); return T.r++; };
+            T.bagian('RINGKASAN'); W.mergeCells(T.r, 1, T.r, 5); ['URAIAN', '', '', '', '', 'IURAN 1% (Rp)', 'IURAN 4% (Rp)'].forEach(function (z, k) { var c = W.getCell(T.r, k + 1); if (z) c.value = z; c.font = huruf(10, true, 'FFFFFFFF'); c.fill = isi(HIJAU); c.border = kotak; c.alignment = { horizontal:'center', vertical:'middle' }; }); W.getRow(T.r).height = 22; T.r++;
+            var a0 = garisR('Tagihan menurut BPJS', '', bpjs1);
+            if (lagi.length) garisR('Dikurangi A: tertagih lagi', '-H' + baj.A, -n1(lagi, 'bj'));
+            if (luput.length) garisR('Ditambah B: ada di INDUK, belum masuk sheet BPKAD', '-H' + baj.B, n1(luput, 'bp'));
+            if (tak.length) garisR((tak.some(function (y) { return ntpnB4(y.x); }) ? 'Ditambah C: belum ada di data BPJS' : 'Ditambah C: belum disetor'), '-H' + baj.C, n1(tak, 'bp'));
+            if (bedaS.length) garisR('Penyesuaian D: nilainya tidak sesuai', bedaS.length === beda.length ? '-H' + baj.D : '', n1(bedaS, 'bp') - n1(bedaS, 'bj'));
+            var sisa = bpkad1 - (bpjs1 - n1(lagi, 'bj') + n1(luput, 'bp') + n1(tak, 'bp') + n1(bedaS, 'bp') - n1(bedaS, 'bj')); if (sisa) garisR('Setoran lain yang tidak dipilih untuk ditagih', '', sisa);
+            var a1 = garisR('TAGIHAN MENURUT BPKAD' + (belum ? '' : ' (sama dengan file REKAP)'), 'SUM(F' + a0 + ':F' + (T.r - 1) + ')', bpkad1, true);
+            if (belum) { garisR('Dikurangi yang tidak ikut ditagih (' + [takB.length ? 'C' : '', bedaB.length ? 'D' : ''].filter(Boolean).join(' dan ') + ')', (takB.length && takB.length < tak.length) || (bedaB.length && bedaB.length < beda.length) ? '' : [takB.length ? '-F' + baj.C : '', bedaB.length ? '-F' + baj.D : ''].join(''), -belum); garisR('BISA DIBAYAR SEKARANG (sama dengan file REKAP)', 'F' + a1 + '+F' + (T.r - 1), siap, true); }
+          }
+        }
+        return wb;
+    }
 
     /* Excel rapi: REKAP (format resmi), RINCIAN per SKPD, PERLU DICEK (bila ada file BPJS). */
     function unduhTagihanB4(items, cs, judulKecil, tglBayar) {

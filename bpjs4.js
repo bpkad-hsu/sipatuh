@@ -51,12 +51,12 @@
 
   /** sheets: [{nama, baris:[[...]]}] -> {rows:[setoran], dobel:n, sheetDipakai:[...]} */
   function bacaSetoran(sheets) {
-    var out = [], seen = {}, dobel = 0, dipakai = [];
+    var out = [], seen = {}, dobel = 0, dipakai = [], adaPilah = false;
     sheets.forEach(function (sh) {
       var B = sh.baris || [], h = -1, I = null;
       for (var i = 0; i < Math.min(B.length, 40) && h < 0; i++) {
         var r = (B[i] || []).map(up), c = function (n) { return r.indexOf(n); };
-        if (c('NTPN') >= 0 && c('NILAI') >= 0) { h = i; I = { tgl: c('TANGGAL BAYAR') >= 0 ? c('TANGGAL BAYAR') : c('TANGGAL BUKU'), ntpn: c('NTPN'), akun: c('AKUN'), nama: c('NAMA PENYETOR'), nilai: c('NILAI'), ket: c('KETERANGAN') }; }
+        if (c('NTPN') >= 0 && c('NILAI') >= 0) { h = i; I = { tgl: c('TANGGAL BAYAR') >= 0 ? c('TANGGAL BAYAR') : c('TANGGAL BUKU'), ntpn: c('NTPN'), akun: c('AKUN'), nama: c('NAMA PENYETOR'), nilai: c('NILAI'), ket: c('KETERANGAN'), pilah: r.some(function (z) { return /^NILAI ?4 ?%$/.test(z); }) }; if (I.pilah) adaPilah = true; }
       }
       if (h < 0) return;
       var n0 = out.length;
@@ -66,7 +66,7 @@
         var o = { tgl: tg, ntpn: String(x[I.ntpn] || '').trim(), akun: String(x[I.akun] || '').trim(), penyetor: String(I.nama >= 0 ? x[I.nama] || '' : '').trim(),
           nilai: Math.round(nil), ket: String(I.ket >= 0 ? x[I.ket] || '' : '').trim(), sheet: sh.nama };
         o.kunci = o.ntpn || (o.tgl.toISOString().slice(0, 10) + '|' + up(o.penyetor) + '|' + o.nilai);
-        if (seen[o.kunci]) { dobel++; continue; } seen[o.kunci] = 1;
+        if (seen[o.kunci]) { dobel++; if (I.pilah) seen[o.kunci].pilah = true; continue; } seen[o.kunci] = o; o.pilah = !!I.pilah;
         o.asn = /811153/.test(o.akun) ? 'PPPK' : /811113/.test(o.akun) ? 'PNS' : /PPPK|P3K/.test(up(o.ket)) ? 'PPPK' : 'PNS';
         o.bulan = o.tgl.getMonth() + 1; o.tahun = o.tgl.getFullYear();
         o.skpd = skpdDari(o.penyetor, o.ket);
@@ -75,7 +75,7 @@
       if (out.length > n0) dipakai.push(sh.nama + ' (' + (out.length - n0) + ')');
     });
     out.sort(function (a, b) { return a.tgl - b.tgl || String(a.skpd).localeCompare(String(b.skpd)); });
-    return { rows: out, dobel: dobel, sheetDipakai: dipakai };
+    return { rows: out, dobel: dobel, sheetDipakai: dipakai, adaPilah: adaPilah };
   }
 
   function bulanDisebut(ket) { var s = up(ket).replace(/[^A-Z0-9 ]/g, ' '), o = [];
@@ -85,6 +85,7 @@
   /** Jenis dari keterangan: TPP, TERUSAN, SUSULAN, RAPEL, KEKURANGAN, INDUK (gaji induk / tak jelas). */
   function jenisDari(ket) {
     var k = up(ket);
+    if (/JASA PELAYANAN|JASPEL|KAPITASI|PARUH WAKTU|DANA TAMBAHAN PENGHASILAN/.test(k)) return 'LAIN';   // jaspel, paruh waktu, tamsil guru dari pusat: bukan tanggungan 4% menu ini
     if (/TERUSAN/.test(k)) return 'TERUSAN';
     if (/SUSULAN/.test(k)) return 'SUSULAN';
     if (/RAPEL/.test(k)) return 'RAPEL';
@@ -92,7 +93,7 @@
     if (/KEKURANGAN|KURANG/.test(k)) return 'KEKURANGAN';
     return 'INDUK';
   }
-  var LABEL = { TPP: 'TPP', 'KEKURANGAN TPP': 'Kekurangan TPP', TERUSAN: 'Gaji terusan', SUSULAN: 'Gaji susulan', RAPEL: 'Rapel gaji', KEKURANGAN: 'Kekurangan gaji', INDUK: 'Gaji induk' };
+  var LABEL = { TPP: 'TPP', 'KEKURANGAN TPP': 'Kekurangan TPP', TERUSAN: 'Gaji terusan', SUSULAN: 'Gaji susulan', RAPEL: 'Rapel gaji', KEKURANGAN: 'Kekurangan gaji', INDUK: 'Gaji induk', LAIN: 'Jasa pelayanan dll.' };
 
   var ASN_ = function (a) { a = up(a); return /P3K|PPPK/.test(a) ? 'PPPK' : /PNS|CPNS/.test(a) ? 'PNS' : ''; };
   var JENIS_GAJI = { TERUSAN: 'TERUSAN', SUSULAN: 'SUSULAN', RAPEL: 'RAPEL' };
@@ -127,33 +128,57 @@
    * Tiap item mendapat .setoran (jumlah setoran BPJS yang cocok) dan .status: COCOK / BEDA / BELUM SETOR / (kosong bila di luar periode file).
    * lebih: setoran BPJS yang tidak ada pasangannya di data (ADA DI BPJS, TIDAK ADA DI DATA), gaji induk dipisah (info).
    */
-  function cekSilang(items, setoran) {
+  function cekSilang(items, setoran, ntpnKe) {
     var bulanFile = {}, lebih = [], induk = [];
     setoran.forEach(function (o) { bulanFile[o.asn + '|' + o.bulan] = 1; o.jenis = jenisDari(o.ket); o.cocokKe = null; });
-    var idx = {}; items.forEach(function (x) { x.setoran = 0; x.status = ''; x.ntpn = []; (idx[x.asn + '|' + x.skpd] = idx[x.asn + '|' + x.skpd] || []).push(x); });
-    var pas = function (o, x) { x.setoran += o.nilai; x.ntpn.push(o.ntpn || '(tanpa NTPN)'); o.cocokKe = x.kunci; };
-    // 1) TPP: nilai sama persis. Putaran a: bulan setor = bulan bayar. Putaran b: setor beda 1 bulan tetapi keterangan menyebut bulan TPP-nya.
-    //    Putaran c: nilai beda (BEDA) pada bulan bayar yang sama.
-    var calonTpp = function (o) { return (idx[o.asn + '|' + o.skpd] || []).filter(function (x) { return x.jenis === 'TPP' && !x.setoran; }); };
-    setoran.forEach(function (o) { if (o.jenis !== 'TPP' && o.jenis !== 'INDUK') return;
-      var x = calonTpp(o).filter(function (x) { return x.nilai === o.nilai && x.bulan === o.bulan; })[0]; if (x) { o.jenis = 'TPP'; pas(o, x); } });
-    setoran.forEach(function (o) { if (o.cocokKe || (o.jenis !== 'TPP' && o.jenis !== 'INDUK')) return; var sebut = bulanDisebut(o.ket);
-      var x = calonTpp(o).filter(function (x) { return x.nilai === o.nilai && sebut.indexOf(x.tppBulan) >= 0 && Math.abs(x.bulan - o.bulan) <= 1; })[0]; if (x) { o.jenis = 'TPP'; pas(o, x); } });
-    setoran.forEach(function (o) { if (o.cocokKe || o.jenis !== 'TPP') return; var sebut = bulanDisebut(o.ket), c = calonTpp(o);
-      var x = c.filter(function (x) { return x.bulan === o.bulan && (!sebut.length || sebut.indexOf(x.tppBulan) >= 0); })[0] || c.filter(function (x) { return x.bulan === o.bulan; })[0]; if (x) pas(o, x); });
-    // 2) gaji terusan/susulan/rapel/kekurangan: dijumlah per ASN x SKPD x bulan, dibanding total data jenis-jenis gaji itu
-    setoran.forEach(function (o) {
-      if (o.cocokKe || o.jenis === 'TPP' || o.jenis === 'INDUK' || o.jenis === 'KEKURANGAN TPP') return;
-      var c = (idx[o.asn + '|' + o.skpd] || []).filter(function (x) { return x.jenis !== 'TPP' && x.bulan === o.bulan; });
-      var x = c.filter(function (x) { return x.jenis === o.jenis; })[0] || c[0];
-      if (x) pas(o, x);
-    });
+    var idx = {}; items.forEach(function (x) { x.setoran = 0; x.status = ''; x.ntpn = []; x.daftar = []; (idx[x.asn + '|' + x.skpd] = idx[x.asn + '|' + x.skpd] || []).push(x); });
+    var pas = function (o, x) { x.setoran += o.nilai; x.ntpn.push(o.ntpn || '(tanpa NTPN)'); x.daftar.push(o); o.cocokKe = x.kunci; o.jenis = x.jenis; };
+    var sebut = function (o) { return o.sebut || (o.sebut = bulanDisebut(o.ket)); };
+    var calon = function (o, uji) { return (idx[o.asn + '|' + o.skpd] || []).filter(uji)[0]; };
+    var putaran = function (boleh, uji) { setoran.forEach(function (o) { if (o.cocokKe || o.jenis === 'LAIN' || !boleh(o)) return; var x = calon(o, function (x) { return uji(o, x); }); if (x) pas(o, x); }); };
+    var semua = function () { return true; }, tpp = function (x) { return x.jenis === 'TPP'; }, kosong = function (x) { return !x.setoran; };
+    var cocokBulan = function (o, x) { return sebut(o).indexOf(x.tppBulan) >= 0; };
+    // 1) TPP bernilai sama persis: (a) bulan setor = bulan bayar dan bulan TPP disebut; (b) bulan setor sama saja; (c) setor meleset 1 bulan tetapi bulan TPP disebut.
+    putaran(semua, function (o, x) { return tpp(x) && kosong(x) && x.nilai === o.nilai && x.bulan === o.bulan && cocokBulan(o, x); });
+    putaran(semua, function (o, x) { return tpp(x) && kosong(x) && x.nilai === o.nilai && x.bulan === o.bulan; });
+    putaran(semua, function (o, x) { return tpp(x) && kosong(x) && x.nilai === o.nilai && Math.abs(x.bulan - o.bulan) <= 1 && cocokBulan(o, x); });
+    // 2) gaji terusan/susulan/rapel bernilai sama persis pada bulan yang sama, apa pun bunyi keterangannya (sering tidak menyebut "terusan")
+    putaran(function (o) { return o.jenis !== 'TPP'; }, function (o, x) { return !tpp(x) && kosong(x) && x.nilai === o.nilai && x.bulan === o.bulan && x.jenis === o.jenis; });
+    putaran(function (o) { return o.jenis !== 'TPP'; }, function (o, x) { return !tpp(x) && kosong(x) && x.nilai === o.nilai && x.bulan === o.bulan; });
+    // 3) TPP bernilai beda: bulan yang disebut harus bulan TPP itu (atau keterangan tidak menyebut bulan)
+    putaran(function (o) { return o.jenis === 'TPP'; }, function (o, x) { return tpp(x) && kosong(x) && x.bulan === o.bulan && (!sebut(o).length || cocokBulan(o, x)); });
+    // 4) setoran kekurangan TPP: menutup TPP SKPD itu yang setorannya masih kurang
+    putaran(function (o) { return o.jenis === 'KEKURANGAN TPP'; }, function (o, x) { return tpp(x) && x.setoran && x.setoran + o.nilai === x.nilai && Math.abs(x.bulan - o.bulan) <= 1; });
+    // 5) gaji terusan dll. yang disetor sebagian
+    putaran(function (o) { return /^(TERUSAN|SUSULAN|RAPEL|KEKURANGAN)$/.test(o.jenis); }, function (o, x) { return !tpp(x) && x.bulan === o.bulan && x.setoran + o.nilai <= x.nilai && (x.jenis === o.jenis || (o.jenis === 'KEKURANGAN' && x.jenis === 'RAPEL')); });
+    // 6) NTPN yang dulu diisi admin (ntpnKe: NTPN -> kunci iuran) dan belum mendapat pasangan
+    putaran(function (o) { return (ntpnKe || {})[up(o.ntpn)]; }, function (o, x) { return x.kunci === ntpnKe[up(o.ntpn)] && x.setoran + o.nilai <= x.nilai; });
     items.forEach(function (x) {
       if (x.setoran) x.status = x.setoran === x.nilai ? 'COCOK' : 'BEDA';
       else if (bulanFile[x.asn + '|' + x.bulan]) x.status = 'BELUM SETOR';
     });
-    setoran.forEach(function (o) { if (o.cocokKe) return; if (o.jenis === 'INDUK') induk.push(o); else lebih.push(o); });
+    setoran.forEach(function (o) { if (o.cocokKe) return; if (o.jenis === 'INDUK' || o.jenis === 'LAIN') induk.push(o); else lebih.push(o); });
     return { lebih: lebih, induk: induk, bulanFile: bulanFile };
+  }
+
+  /** Iuran yang setorannya baru sebagian dipecah: bagian yang sudah disetor bisa dibayar sekarang (kunci "<kunci>#<rupiah>"), sisanya tetap tertagih.
+      sudahKunci = status.kunci; bagian yang pernah dibayar dikurangkan. */
+  function pecahSebagian(items, sudahKunci) {
+    var bayar = {}; Object.keys(sudahKunci || {}).forEach(function (k) { var i = k.lastIndexOf('#'); if (i > 0) bayar[k.slice(0, i)] = (bayar[k.slice(0, i)] || 0) + (parseInt(k.slice(i + 1), 10) || 0); });
+    var out = [];
+    items.forEach(function (x) {
+      var lalu = bayar[x.kunci] || 0; if ((sudahKunci || {})[x.kunci]) { out.push(x); return; }
+      var baru = function (o) { var y = {}; Object.keys(x).forEach(function (k) { y[k] = x[k]; }); Object.keys(o).forEach(function (k) { y[k] = o[k]; }); return y; };
+      var d = (x.daftar || []).slice(), pot = lalu; d = d.filter(function (o) { if (pot >= o.nilai) { pot -= o.nilai; return false; } return true; });
+      var masuk = Math.max(0, (x.setoran || 0) - lalu), sisa = x.nilai - lalu;
+      if (sisa <= 0) return;
+      if (x.status === 'BEDA' && x.setoran < x.nilai && masuk > 0) {
+        out.push(baru({ kunci: x.kunci + '#' + masuk, nilai: masuk, setoran: masuk, status: 'COCOK', daftar: d, sebagian: true }));
+        out.push(baru({ nilai: sisa - masuk, setoran: 0, status: 'BELUM SETOR', ntpn: [], daftar: [], sebagian: true }));
+      } else if (lalu) out.push(baru({ nilai: sisa, setoran: masuk, status: masuk === sisa ? 'COCOK' : (x.status ? 'BELUM SETOR' : ''), daftar: d, sebagian: true }));
+      else out.push(x);
+    });
+    return out;
   }
 
   /** Item yang belum dibayar 4%: sudah = { bulan: {PNS:[..], PPPK:[..]}, kunci: {kunci: tanggal} } */
@@ -176,6 +201,6 @@
   }
   function cap(s) { s = String(s || '').toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); }
 
-  var API = { bacaSetoran: bacaSetoran, tagihan: tagihan, cekSilang: cekSilang, belumDibayar: belumDibayar, rekap: rekap, skpdDari: skpdDari, jenisDari: jenisDari, bulanDisebut: bulanDisebut, LABEL: LABEL, BULAN: BULAN, cap: cap };
+  var API = { bacaSetoran: bacaSetoran, tagihan: tagihan, cekSilang: cekSilang, pecahSebagian: pecahSebagian, belumDibayar: belumDibayar, rekap: rekap, skpdDari: skpdDari, jenisDari: jenisDari, bulanDisebut: bulanDisebut, LABEL: LABEL, BULAN: BULAN, cap: cap };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Bpjs4 = API;
 })(this);
